@@ -1,0 +1,775 @@
+@media(min-width:1500px) {
+  .classroom {
+    padding-top: 30px;
+  }
+  .room-header {
+    padding-bottom: 32px;
+  }
+  .room-header h1 {
+    font-size: 34px;
+  }
+  .live-room-grid {
+    gap: 30px;
+  }
+  .active-speaker-card {
+    padding: 28px;
+  }
+  .stage {
+    min-height: 315px;
+  }
+}
+@media(max-width:1200px) {
+  :root {
+    --sidebar: 194px;
+  }
+  .sidebar {
+    padding-left: 14px;
+    padding-right: 14px;
+  }
+  .brand {
+    font-size: 22px;
+    gap: 8px;
+  }
+  .brand-symbol {
+    width: 36px;
+    height: 40px;
+  }
+  .app-header {
+    padding: 0 26px;
+  }
+  .dashboard,.classroom {
+    padding-left: 26px;
+    padding-right: 26px;
+  }
+  .dashboard-grid {
+    grid-template-columns: minmax(0,1fr) 250px;
+    gap: 20px;
+  }
+  .room-cards {
+    grid-template-columns: 1fr;
+  }
+  .live-room-grid {
+    gap: 20px;
+  }
+  .participant-panel {
+    padding: 18px 15px 0;
+  }
+  .active-speaker-card {
+    padding: 22px 18px;
+  }
+  .speaker-avatar {
+    width: 55px;
+    height: 55px;
+    flex-basis: 55px;
+  }
+  .speaker-name h2 {
+    font-size: 18px;
+  }
+  .speaker-content {
+    gap: 14px;
+  }
+  .welcome-page {
+    padding: 36px 20px;
+  }
+  .welcome-copy h1 {
+    font-size: 43px;
+  }
+  .login-card {
+    padding: 28px;
+  }
+  .connection-card {
+    padding: 12px;
+    gap: 9px;
+  }
+  .connection-card .connection-symbol {
+    display: none;
+  }
+}
+@media(max-width:1000px) {
+  :root {
+    --sidebar: 76px;
+  }
+  .sidebar {
+    padding: 28px 12px;
+  }
+  .sidebar .brand>span:last-child,.nav-caption,.sidebar-bottom,.sidebar-room,.sidebar-nav button>.icon:last-child:not(:first-child) {
+    display: none;
+  }
+  .sidebar .brand {
+    justify-content: center;
+  }
+  .sidebar .brand-symbol {
+    width: 42px;
+    height: 43px;
+  }
+  .sidebar-nav {
+    margin-top: 45px;
+  }
+  .sidebar-nav button {
+    font-size: 0;
+    padding: 12px;
+    justify-content: center;
+    gap: 0;
+  }
+  .sidebar-nav button>.icon {
+    width: 21px;
+    height: 21px;
+  }
+  .dashboard-grid {
+    grid-template-columns: minmax(0,1fr) 260px;
+  }
+  .room-cards {
+    grid-template-columns: 1fr;
+  }
+  .columns {
+    grid-template-columns: 1fr;
+  }
+  .room-statistics {
+    gap: 15px;
+  }
+  .header-location {
+    font-size: 10px;
+  }
+}
+/* On mobile, keep the speaker, search and participants in a single flow. */
+@media(max-width:767px) {
+  :root {
+    --sidebar: 0px;
+    --bottom-height: 98px;
+  }
+  .sidebar {
+    transform: translateX(-100%);
+    width: 224px;
+    transition: transform .2s;
+    padding: 28px 20px;
+  }
+  .sidebar-open {
+    transform: translateX(0);
+  }
+  .sidebar-open .brand>span:last-child,.sidebar-open .nav-caption,.sidebar-open .sidebar-bottom {
+    display: block;
+  }
+  .sidebar-open .brand {
+    justify-content: flex-start;
+  }
+  .sidebar-open .sidebar-nav {
+    margin-top: 0;
+  }
+  .sidebar-open .sidebar-nav button {
+    font-size: 12px;
+    gap: 12px;
+    justify-content: flex-start;
+  }
+  .sidebar-open .sidebar-nav button>.icon:last-child:not(:first-child) {
+    display: block;
+  }
+  .sidebar-open+.sidebar-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    background: #030711A0;
+    backdrop-filter: blur(3px);
+    border: 0;
+    border-radius: 0;
+    z-index: 39;
+    padding: 0;
+  }
+  .workspace {
+    margin: 0;
+  }
+  .app-header {
+    height: 69px;
+    padding: 0 18px;
+    gap: 10px;
+  }
+  .header-location {
+    gap: 9px;
+  }
+  .mobile-menu {
+    display: inline-flex!important;
+    margin-left: -10px;
+  }
+  .header-wordmark {
+    display: block!important;
+    font-size: 17px;
+    font-weight: 700;
+    letter-spacing: -.6px;
+    color: var(--text);
+  }
+  .header-wordmark>span {
+    color: var(--accent);
+  }
+  .desktop-label,.header-location>.icon,.header-location>strong {
+    display: none;
+  }
+  .account-avatar {
+    width: 31px;
+    height: 31px;
+    font-size: 12px;
+  }
+  .account {
+    gap: 8px;
+  }
+  .account strong {
+    font-size: 10px;
+    max-width: 115px;
+  }
+  .account small {
+    font-size: 9px;
+  }
+  .account>button {
+    min-width: 44px;
+    min-height: 44px;
+    padding: 8px;
+  }
+  .app-footer {
+    padding: 20px;
+    font-size: 9px;
+  }
+  .dashboard {
+    padding: 27px 20px 35px;
+  }
+  .page-heading {
+    align-items: flex-start;
+    gap: 15px;
+    margin-bottom: 24px;
+  }
+  .page-heading h1 {
+    font-size: 26px;
+  }
+  .page-heading .eyebrow {
+    font-size: 8px;
+    letter-spacing: 1.3px;
+  }
+  .page-heading p {
+    font-size: 11px;
+  }
+  .page-heading>button {
+    font-size: 10px;
+    padding: 9px 12px;
+    margin-top: 20px;
+    min-height: 44px;
+  }
+  .page-heading>.subtle-badge {
+    display: none;
+  }
+  .dashboard-banner {
+    padding: 23px 20px;
+    margin-bottom: 27px;
+  }
+  .dashboard-banner h2 {
+    font-size: 20px;
+    max-width: 240px;
+  }
+  .dashboard-banner p {
+    font-size: 10px;
+    max-width: 200px;
+  }
+  .banner-kicker {
+    font-size: 7px;
+    letter-spacing: 1px;
+    gap: 5px;
+    margin-bottom: 13px;
+  }
+  .banner-art {
+    flex-basis: 85px;
+    width: 85px;
+    height: 85px;
+    margin-right: -5px;
+  }
+  .banner-art>span {
+    width: 95px;
+    height: 95px;
+  }
+  .banner-art>span:nth-child(2) {
+    width: 73px;
+    height: 73px;
+  }
+  .banner-art>span:nth-child(3) {
+    width: 50px;
+    height: 50px;
+  }
+  .banner-art>.icon {
+    width: 28px;
+  }
+  .dashboard-grid {
+    grid-template-columns: 1fr;
+    gap: 25px;
+  }
+  .room-cards {
+    grid-template-columns: repeat(2,minmax(0,1fr));
+    gap: 12px;
+  }
+  .room-card {
+    padding: 18px 14px;
+  }
+  .room-card h3 {
+    font-size: 13px;
+  }
+  .room-card-top {
+    margin-bottom: 20px;
+    gap: 5px;
+  }
+  .room-card-icon {
+    width: 35px;
+    height: 35px;
+    border-radius: 10px;
+  }
+  .room-card-icon>.icon {
+    width: 20px;
+  }
+  .room-card-top .subtle-badge {
+    font-size: 8px;
+    padding: 4px 6px;
+    gap: 5px;
+  }
+  .room-card p {
+    font-size: 10px;
+  }
+  .room-card-bottom {
+    font-size: 10px;
+  }
+  .dashboard-aside {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 15px;
+    align-items: start;
+  }
+  .dashboard-aside .card {
+    margin-bottom: 0;
+  }
+  .join-card,.tip-card {
+    padding: 20px;
+  }
+  .library-toolbar {
+    margin-bottom: 15px;
+  }
+  .welcome-page {
+    padding: 28px 16px 40px;
+  }
+  .welcome-copy h1 {
+    font-size: 45px;
+    margin: 20px 0;
+  }
+  .welcome-copy>p {
+    font-size: 13px;
+    max-width: 350px;
+  }
+  .welcome-features {
+    display: none;
+  }
+  .welcome-footnote {
+    margin-top: 22px;
+    font-size: 10px;
+  }
+  .welcome-copy>.eyebrow {
+    font-size: 8px;
+    letter-spacing: 1.5px;
+  }
+  .login-card {
+    padding: 28px;
+  }
+  .login-emblem {
+    width: 48px;
+    height: 48px;
+    border-radius: 14px;
+    margin-bottom: 23px;
+  }
+  .login-card h2 {
+    font-size: 23px;
+  }
+  .classroom {
+    padding: 18px 18px 32px;
+    max-width: 600px;
+  }
+  .room-header {
+    padding: 0 0 19px;
+  }
+  .room-header-meta {
+    margin-bottom: 11px;
+    height: 35px;
+  }
+  .room-header-meta .eyebrow {
+    font-size: 8px;
+    letter-spacing: 1.4px;
+  }
+  .room-header h1 {
+    font-size: 25px;
+    letter-spacing: -.7px;
+  }
+  .room-group {
+    font-size: 11px;
+    margin-bottom: 16px;
+  }
+  .room-statistics {
+    gap: 13px;
+    font-size: 9px;
+  }
+  .room-statistics>.connection-pill {
+    padding: 4px 7px;
+    font-size: 9px;
+  }
+  .room-statistics>span {
+    gap: 5px;
+  }
+  .room-statistics .icon {
+    width: 13px;
+    height: 13px;
+  }
+  .room-tabs {
+    gap: 26px;
+    margin-bottom: 20px;
+  }
+  .room-tabs>button {
+    font-size: 11px;
+    min-height: 45px;
+    padding-bottom: 13px;
+    gap: 7px;
+  }
+  .live-room-grid {
+    display: flex;
+    flex-direction: column;
+    gap: 19px;
+  }
+  .live-room-main,.live-room-people {
+    width: 100%;
+  }
+  .active-speaker-card {
+    width: 100%;
+    margin-bottom: 14px;
+    padding: 22px;
+  }
+  .connection-card {
+    width: 100%;
+    margin: 0 0 16px;
+    padding: 15px;
+    gap: 11px;
+  }
+  .connection-card .connection-symbol {
+    display: grid;
+  }
+  .media-section {
+    width: 100%;
+  }
+  .camera-panel {
+    width: 100%;
+  }
+  .recording-status {
+    width: 100%;
+  }
+  .media-diagnostics {
+    width: 100%;
+  }
+  .speaker-topline {
+    margin-bottom: 23px;
+    font-size: 8px;
+    letter-spacing: 1.5px;
+  }
+  .speaker-avatar {
+    width: 59px;
+    height: 59px;
+    flex-basis: 59px;
+  }
+  .speaker-content {
+    gap: 17px;
+  }
+  .speaker-name h2 {
+    font-size: 21px;
+  }
+  .speaker-name p {
+    font-size: 10px;
+  }
+  .speaker-bottom {
+    margin-top: 23px;
+    font-size: 9px;
+  }
+  .participant-panel {
+    padding: 18px 17px 0;
+  }
+  .participant-panel h2 {
+    font-size: 15px;
+  }
+  .participant-panel>.section-heading {
+    margin-bottom: 12px;
+  }
+  .participant-search input {
+    font-size: 12px;
+    height: 46px;
+  }
+  .participant-row {
+    gap: 14px;
+  }
+  .participant-avatar {
+    width: 43px;
+    height: 43px;
+    flex-basis: 43px;
+    font-size: 13px;
+  }
+  .participant-info>strong {
+    font-size: 12px;
+  }
+  .participant-status {
+    font-size: 10px;
+  }
+  .role-chip {
+    font-size: 8px!important;
+  }
+  .participant-scroll {
+    max-height: 560px;
+  }
+  .participant-footer {
+    padding: 14px 0;
+    font-size: 9px;
+  }
+  .room-support-note {
+    padding: 13px 3px 12px;
+  }
+  .screen-permission-note {
+    padding: 11px;
+  }
+  .connection-card strong {
+    font-size: 12px;
+  }
+  .connection-card p {
+    font-size: 10px;
+  }
+  .connection-card>button {
+    font-size: 10px;
+    min-height: 44px;
+  }
+  .stage {
+    min-height: 260px;
+  }
+  .bottom-navigation {
+    left: 0;
+  }
+  .bottom-navigation-inner {
+    padding: 5px 12px;
+    min-height: 96px;
+  }
+  .bottom-navigation .bottom-action {
+    font-size: 10px;
+    gap: 5px;
+    padding: 6px 2px;
+  }
+  .bottom-navigation .bottom-action>small {
+    font-size: 7px;
+  }
+  .bottom-navigation .hand-action {
+    font-size: 9px;
+  }
+  .hand-circle {
+    width: 49px;
+    height: 49px;
+    margin-top: -16px;
+  }
+  .exit-circle {
+    width: 38px;
+    height: 38px;
+  }
+  .materials-panel>.panel-heading {
+    margin-top: 23px;
+  }
+  .panel-heading h2 {
+    font-size: 23px;
+  }
+  .panel-heading p {
+    font-size: 12px;
+  }
+  .card {
+    padding: 21px;
+    border-radius: 14px;
+  }
+  .end-lesson-card {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 16px;
+  }
+  .end-lesson-card button {
+    width: 100%;
+  }
+  .file-sharing>.section-heading h2 {
+    font-size: 16px;
+  }
+  .file-sharing>.section-heading>button {
+    font-size: 10px;
+  }
+  .record-row>button {
+    flex: 1;
+    min-width: 100px;
+  }
+  .record-row>span {
+    flex-basis: 100%;
+  }
+  .room-settings .card {
+    padding: 21px;
+  }
+  .toast-region {
+    right: 16px;
+    top: 82px;
+  }
+  .toast {
+    font-size: 11px;
+    padding-left: 13px;
+  }
+  .busy-indicator {
+    left: 14px;
+    top: 77px;
+    font-size: 9px;
+  }
+  .reconnecting-banner {
+    left: 12px;
+    right: 12px;
+    bottom: calc(var(--bottom-height) + env(safe-area-inset-bottom) + 10px);
+    font-size: 10px;
+  }
+  .in-room .app-footer {
+    padding-bottom: calc(var(--bottom-height) + env(safe-area-inset-bottom) + 25px);
+  }
+  .screen-tiles.multiple-screens {
+    grid-template-columns: 1fr;
+  }
+}
+@media(max-width:400px) {
+  .dashboard,.classroom {
+    padding-left: 14px;
+    padding-right: 14px;
+  }
+  .dashboard-banner {
+    padding: 21px 17px;
+  }
+  .dashboard-banner h2 {
+    font-size: 19px;
+    max-width: 180px;
+  }
+  .banner-art {
+    flex-basis: 64px;
+    width: 64px;
+  }
+  .banner-art>span {
+    width: 82px;
+    height: 82px;
+  }
+  .banner-art>span:nth-child(2) {
+    width: 64px;
+    height: 64px;
+  }
+  .banner-art>span:nth-child(3) {
+    width: 46px;
+    height: 46px;
+  }
+  .room-cards {
+    grid-template-columns: 1fr;
+  }
+  .dashboard-aside {
+    grid-template-columns: 1fr;
+  }
+  .library-search {
+    max-width: none;
+    min-width: 100%;
+    margin-top: 2px;
+  }
+  .page-heading h1 {
+    font-size: 24px;
+  }
+  .page-heading>button {
+    font-size: 9px;
+    padding: 8px 10px;
+  }
+  .room-header h1 {
+    font-size: 23px;
+  }
+  .room-statistics {
+    gap: 10px;
+    font-size: 8px;
+  }
+  .room-statistics .queue-unavailable {
+    font-size: 8px;
+  }
+  .room-tabs {
+    gap: 25px;
+  }
+  .room-tabs>button {
+    font-size: 10px;
+  }
+  .active-speaker-card {
+    padding: 20px 18px;
+  }
+  .speaker-name h2 {
+    font-size: 18px;
+  }
+  .speaker-name p {
+    font-size: 9px;
+  }
+  .speaker-avatar {
+    width: 52px;
+    height: 52px;
+    flex-basis: 52px;
+  }
+  .speaker-bottom {
+    font-size: 8px;
+  }
+  .participant-panel {
+    padding-left: 14px;
+    padding-right: 14px;
+  }
+  .participant-row {
+    gap: 11px;
+  }
+  .participant-avatar {
+    width: 38px;
+    height: 38px;
+    flex-basis: 38px;
+    font-size: 12px;
+  }
+  .participant-info>strong {
+    font-size: 11px;
+  }
+  .participant-status {
+    font-size: 9px;
+  }
+  .role-chip {
+    font-size: 7px!important;
+  }
+  .bottom-navigation-inner {
+    padding-left: 7px;
+    padding-right: 7px;
+  }
+  .bottom-navigation .bottom-action {
+    font-size: 9px;
+  }
+  .connection-card .connection-symbol {
+    display: none;
+  }
+  .login-card {
+    padding: 24px;
+  }
+  .welcome-copy h1 {
+    font-size: 40px;
+  }
+  .account>div>strong {
+    max-width: 93px;
+  }
+  .card form {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .card form>button {
+    width: 100%;
+  }
+  .audio-waveform {
+    gap: 2px;
+  }
+  .audio-waveform i {
+    width: 2px;
+    min-width: 2px;
+  }
+}
+@media(prefers-reduced-motion:reduce) {
+  *,*:before,*:after {
+    animation: none!important;
+    transition: none!important;
+    scroll-behavior: auto!important;
+  }
+}
+

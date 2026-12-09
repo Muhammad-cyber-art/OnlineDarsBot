@@ -1,0 +1,16 @@
+import {useEffect,useState} from 'react';
+import {RoomEvent} from 'livekit-client';
+
+export default function useLiveRoster(room,connected){
+ const [,update]=useState(0);
+ useEffect(()=>{
+  const refresh=()=>update(value=>value+1);
+  const events=[RoomEvent.ActiveSpeakersChanged,RoomEvent.ParticipantConnected,RoomEvent.ParticipantDisconnected,RoomEvent.TrackMuted,RoomEvent.TrackUnmuted,RoomEvent.TrackPublished,RoomEvent.TrackUnpublished,RoomEvent.LocalTrackPublished,RoomEvent.LocalTrackUnpublished,RoomEvent.ParticipantMetadataChanged,RoomEvent.ConnectionStateChanged];
+  events.forEach(event=>room.on(event,refresh));
+  return()=>events.forEach(event=>room.off(event,refresh));
+ },[room]);
+ const participants=connected?[room.localParticipant,...room.remoteParticipants.values()]:[];
+ const byIdentity=new Map(participants.map(participant=>[participant.identity,participant]));
+ const speaker=connected?room.activeSpeakers.find(participant=>participant.isSpeaking&&participant.isMicrophoneEnabled):null;
+ return {byIdentity,speaker,onlineCount:connected?participants.length:null};
+}

@@ -1,0 +1,163 @@
+import {RoomEvent} from 'livekit-client';
+import {RECORDING_PART_BYTES} from './recordingParts.js';
+import {recordAudioAllowed} from './mediaPolicy.js';
+import {createRecordingStore} from './recordingStorage.js';
+export {recordingMetadata,segments,segmentMetadata,getSegment,removeSegment,downloadRecording} from './recordingStorage.js';
+
+export function recordingSupport(scope=globalThis){
+ if(!scope.isSecureContext)return 'Ekran yozish uchun HTTPS yoki localhost kerak.';
+ if(!scope.navigator?.mediaDevices?.getDisplayMedia)return 'Ekran ulashish uchun desktop Chrome yoki Edge brauzerida oching.';
+ if(!scope.MediaRecorder||!scope.AudioContext)return 'Bu brauzer lokal yozuvni qo‘llamaydi. Desktop Chrome yoki Edge’dan foydalaning.';
+ if(!['video/webm;codecs=vp8,opus','video/webm'].some(type=>scope.MediaRecorder.isTypeSupported(type)))return 'Brauzer WebM yozuv formatini qo‘llamaydi.';
+ return '';
+}
+export function mediaError(error){
+ if(/insufficient permissions/i.test(error?.message||''))return 'Ushbu media manbasi uchun ruxsat yo‘q yoki yaqinda o‘zgargan. Xona ruxsatlarini yangilang.';
+ if(/could not establish pc connection/i.test(error?.message||''))return 'Jonli darsning media ulanishi o‘rnatilmadi. Qayta ulaning. Takrorlansa, serverning media tarmoq sozlamalarini tekshirish kerak.';
+ if(error?.name==='NotAllowedError')return 'Kamera, ekran yoki mikrofon ruxsati berilmadi. Tugmani qayta bosib, brauzerda ruxsat bering.';
+ if(error?.name==='NotFoundError')return 'Kamera, mikrofon yoki ulashish mumkin bo‘lgan ekran topilmadi.';
+ if(error?.name==='NotReadableError')return 'Kamera, ekran yoki mikrofonni ochib bo‘lmadi. Qurilma bandligini va tizim ruxsatlarini tekshiring.';
+ return error?.message||'Media amalini bajarib bo‘lmadi.';
+}
+/** One lesson session; independently playable files rotate only at the large-file threshold. */
+export class LocalRecorder{
+ constructor(room,roomId,notify=()=>{},onError=()=>{},dependencies={}){
+  this.room=room;this.roomId=roomId;this.notify=notify;this.onError=onError;this.inputs=new Map();
+  this.env=dependencies.env||globalThis;this.storeFactory=dependencies.storeFactory||createRecordingStore;
+  this.maxPendingBytes=dependencies.maxPendingBytes??32*1024*1024;
+  this.maxPartBytes=dependencies.maxPartBytes??RECORDING_PART_BYTES;
+  if(!Number.isSafeInteger(this.maxPartBytes)||this.maxPartBytes<=0)throw new Error('Invalid recording part limit');
+  this.pendingBytes=0;this.writeChain=Promise.resolve();this.parts=[];
+ }
+ async start(screenTrack){
+  const message=recordingSupport(this.env);if(message)throw new Error(message);
+  if(this.started)throw new Error('Yozuv allaqachon boshlangan.');
+  if(screenTrack?.readyState!=='live')throw new Error('Ekran ulashish allaqachon to‘xtagan.');
+  this.started=true;this.created=Date.now();this.sessionId=crypto.randomUUID();
+  this.done=new Promise(resolve=>{this.resolveDone=resolve;});
+  this.mime=['video/webm;codecs=vp8,opus','video/webm'].find(type=>this.env.MediaRecorder.isTypeSupported(type));
+  try{
+   const first=await this.preparePart();
+   this.context=new this.env.AudioContext();await this.context.resume();
+   this.destination=this.context.createMediaStreamDestination();
+   this.stream=new this.env.MediaStream([screenTrack,...this.destination.stream.getAudioTracks()]);this.screen=screenTrack;
+   this.add=(track,isLocal=false)=>{
+    const media=track?.mediaStreamTrack;
+    if(!media||media.kind!=='audio'||media.readyState!=='live'||this.inputs.has(media.id)||!recordAudioAllowed(track,isLocal))return;
+    try{const source=this.context.createMediaStreamSource(new this.env.MediaStream([media]));source.connect(this.destination);this.inputs.set(media.id,source);}
+    catch(error){this.fail(error);}
+   };
+   this.drop=track=>{const id=track?.mediaStreamTrack?.id;this.inputs.get(id)?.disconnect();this.inputs.delete(id);};
+   this.remoteAdd=track=>this.add(track,false);
+   this.localAdd=publication=>this.add(publication.track,true);this.localDrop=publication=>this.drop(publication.track);
+   this.handlers=[[RoomEvent.TrackSubscribed,this.remoteAdd],[RoomEvent.TrackUnsubscribed,this.drop],
+    [RoomEvent.LocalTrackPublished,this.localAdd],[RoomEvent.LocalTrackUnpublished,this.localDrop]];
+   for(const [event,handler] of this.handlers)this.room.on(event,handler);
+   for(const participant of [this.room.localParticipant,...this.room.remoteParticipants.values()])
+    for(const publication of participant.audioTrackPublications.values())if(publication.track)this.add(publication.track,participant===this.room.localParticipant);
+   if(this.failure)throw this.failure;
+   if(screenTrack.readyState!=='live')throw new Error('Ekran ulashish allaqachon to‘xtagan.');
+   this.screenEnded=()=>{this.stop();};screenTrack.addEventListener('ended',this.screenEnded,{once:true});
+   this.running=true;this.launch(first);
+  }catch(error){
+   this.failure??=error;this.startFailed=true;this.requestStop();await this.done;throw error;
+  }
+ }
+ async preparePart(){
+  const metadata={id:crypto.randomUUID(),roomId:this.roomId,created:Date.now(),mime:this.mime,
+   sessionId:this.sessionId,sessionCreated:this.created,part:this.parts.length+1};
+  const sink=await this.storeFactory(metadata);
+  const part={...metadata,sink,bytes:0,queue:Promise.resolve(),started:false};
+  part.done=new Promise(resolve=>{part.resolve=resolve;});this.parts.push(part);return part;
+ }
+ launch(part){
+  const recorder=new this.env.MediaRecorder(this.stream,{mimeType:this.mime,videoBitsPerSecond:900000,audioBitsPerSecond:64000});
+  part.recorder=recorder;part.startAt=Date.now();this.current=part;this.recorder=recorder;this.sink=part.sink;
+  recorder.ondataavailable=({data})=>this.enqueue(data,part);
+  recorder.onerror=event=>{part.failed=true;this.fail(new Error(event.error?.message||'Video yozishda xato yuz berdi.'));};
+  recorder.onstop=()=>{
+   part.endedAt=Date.now();this.finishPart(part);
+   if(!part.rotated&&!this.stopRequested)this.requestStop();
+  };
+  recorder.start(1000);part.started=true;
+ }
+ enqueue(blob,part=this.current){
+  if(!blob?.size||part.writeFailed)return;
+  part.bytes+=blob.size;this.pendingBytes+=blob.size;
+  part.queue=part.queue.then(async()=>{if(!part.writeFailed)await part.sink.append(blob);})
+   .catch(error=>{part.writeFailed=true;part.failed=true;this.fail(error);})
+   .finally(()=>{this.pendingBytes-=blob.size;});
+  this.writeChain=part.queue;
+  if(this.pendingBytes>this.maxPendingBytes)this.fail(new Error('Diskka yozish sekinlashdi. Yozuv xotirani to‘ldirmaslik uchun to‘xtatildi.'));
+  else if(part===this.current&&part.bytes>=this.maxPartBytes)this.rotate(part);
+ }
+ rotate(previous){
+  if(this.rotation||this.stopRequested||this.failure||previous!==this.current)return;
+  const job=(async()=>{
+   try{
+    const next=await this.preparePart();
+    if(this.stopRequested||this.failure||this.screen.readyState!=='live'){await this.finishPart(next);return;}
+    // Begin the next encoder before stopping the old one; do not wait for its disk finalization.
+    this.launch(next);previous.rotated=true;this.stopPart(previous);
+   }catch(error){this.fail(error);}
+  })();
+  this.rotation=job;
+  job.then(()=>{
+   if(this.rotation===job)this.rotation=null;
+   if(!this.stopRequested&&this.current?.bytes>=this.maxPartBytes)this.rotate(this.current);
+  });
+ }
+ stopPart(part){
+  if(part.recorder&&['recording','paused'].includes(part.recorder.state)){
+   try{part.recorder.stop();}catch(error){part.failed=true;this.failure??=error;this.finishPart(part);}
+  }else if(!part.started)this.finishPart(part);
+ }
+ fail(error){this.failure??=error;this.requestStop();}
+ requestStop(){
+  this.stopRequested=true;this.running=false;
+  for(const part of this.parts)this.stopPart(part);
+  this.complete();
+ }
+ async inform(value){try{await this.notify(value);}catch(error){try{this.onError(error);}catch{}}}
+ finishPart(part){
+  if(part.finalizing)return part.finalizing;
+  part.finalizing=(async()=>{
+   try{
+    await part.queue;
+    await part.sink.finish({failed:Boolean(part.failed||this.failure),
+     durationMs:part.started?Math.max(0,(part.endedAt??Date.now())-part.startAt):0,discardIfEmpty:true});
+    if(part.rotated&&!this.failure)await this.inform({final:false,part:part.part,sessionId:this.sessionId});
+   }catch(error){part.failed=true;this.fail(error);}
+   finally{
+    if(part.recorder){part.recorder.ondataavailable=null;part.recorder.onstop=null;part.recorder.onerror=null;}
+    part.resolve();
+   }
+  })();return part.finalizing;
+ }
+ complete(){
+  if(this.completing)return this.completing;
+  this.completing=(async()=>{
+   try{
+    await this.rotation;
+    for(const part of this.parts)this.stopPart(part);
+    await Promise.all(this.parts.map(part=>part.done));
+   }catch(error){this.failure??=error;}
+   finally{
+    try{await this.cleanup();}catch(error){this.failure??=error;}
+    if(this.failure&&!this.startFailed){try{this.onError(new Error('Yozuv to‘liq yakunlanmadi. Saqlangan qismlar lokal ro‘yxatda qoladi. '+(this.failure.message||'')));}catch{}}
+    await this.inform({final:true,sessionId:this.sessionId});this.resolveDone();
+   }
+  })();return this.completing;
+ }
+ stop(){if(!this.started)return Promise.resolve();this.requestStop();return this.done;}
+ cleanup(){
+  if(this.cleaning)return this.cleaning;
+  this.cleaning=(async()=>{
+   for(const [event,handler] of this.handlers||[])this.room.off(event,handler);
+   this.screen?.removeEventListener('ended',this.screenEnded);
+   this.inputs.forEach(input=>input.disconnect());this.inputs.clear();
+   this.destination?.stream.getTracks().forEach(track=>track.stop());
+   if(this.context&&this.context.state!=='closed')await this.context.close();
+  })();return this.cleaning;
+ }
+}

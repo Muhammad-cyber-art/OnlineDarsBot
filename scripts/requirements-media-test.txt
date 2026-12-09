@@ -1,0 +1,2 @@
+# Optional Windows development-only native RTC probe; not a server dependency.
+livekit==1.3.0
