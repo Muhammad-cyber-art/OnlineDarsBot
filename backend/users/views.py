@@ -18,7 +18,9 @@ def identity(data):
         raise ValidationError('Local demo identities are disabled')
     if get_user_model().objects.filter(telegram_id=uid, is_active=False).exists():
         raise AuthenticationFailed('Account is disabled')
-    raw_name = str(data.get('first_name') or '').strip()
+    first_name = str(data.get('first_name') or '').strip()
+    last_name = str(data.get('last_name') or '').strip()
+    raw_name = ' '.join(part for part in (first_name, last_name) if part)
     user, _ = get_user_model().objects.update_or_create(telegram_id=uid, defaults={
         'username': f'tg_{uid}', 'display_name': (raw_name or 'User')[:150],
         'is_teacher': uid in settings.TEACHER_IDS,
@@ -51,6 +53,7 @@ class AuthView(APIView):
 class BotIdentityView(APIView):
     permission_classes = [AllowAny]
     authentication_classes = []
+    throttle_classes = []
     def post(self, request):
         if not settings.BOT_INTERNAL_SECRET or not secrets.compare_digest(request.headers.get('X-Bot-Secret', ''), settings.BOT_INTERNAL_SECRET):
             raise AuthenticationFailed()

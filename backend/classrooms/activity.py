@@ -45,8 +45,18 @@ def page(room, before=None):
 def snapshot(room, member):
     hands = list(queue(room)[:MAX_HANDS])
     latest = room.chat_messages.order_by('-id').values_list('id', flat=True).first() or 0
-    floor = RoomMembership.objects.filter(room=room, user_id=room.floor_user_id, kicked=False,
-                                          user__is_active=True).select_related('user').first()
+    floor = (
+        RoomMembership.objects.filter(room=room, user_id=room.floor_user_id, kicked=False, user__is_active=True)
+        .select_related('user')
+        .first()
+        if room.floor_user_id
+        else None
+    )
+    unread_count = (
+        room.chat_messages.filter(id__gt=member.last_read_message_id).exclude(sender_id=member.user_id).count()
+        if latest > member.last_read_message_id
+        else 0
+    )
     return {'version': room.interaction_version, 'ended': bool(room.ended_at),
             'me': {'role': member.role, 'can_mic': member.can_mic, 'can_screen': member.can_screen, 'can_camera': member.can_camera},
             'queue': [{'user_id': hand.user_id, 'name': hand.user.display_name, 'raised_at': hand.created_at} for hand in hands],
@@ -54,7 +64,7 @@ def snapshot(room, member):
             'my_position': next((i + 1 for i, hand in enumerate(hands) if hand.user_id == member.user_id), None),
             'can_manage': member.role in ('teacher', 'admin'), 'can_raise': member.role != 'teacher' and not room.ended_at,
             'latest_id': latest, 'last_read_id': member.last_read_message_id,
-            'unread_count': room.chat_messages.filter(id__gt=member.last_read_message_id).exclude(sender_id=member.user_id).count(),
+            'unread_count': unread_count,
             **page(room)}
 
 
@@ -212,12 +222,11 @@ class ChatView(APIView):
 class ReadChatView(APIView):
     def post(self, request, room_id):
         through = validate(CursorSerializer, request.data)['through_id']
-        with transaction.atomic():
-            room = get_object_or_404(LessonRoom.objects.select_for_update(), pk=room_id)
-            member = membership(room, request.user)
-            if through > member.last_read_message_id:
-                if not room.chat_messages.filter(pk=through).exists():
-                    raise ValidationError('Bu xabar shu xonada topilmadi.')
-                member.last_read_message_id = through
-                member.save(update_fields=['last_read_message_id'])
-            return Response({'last_read_id': member.last_read_message_id})
+        room = get_object_or_404(LessonRoom, pk=room_id)
+        member = membership(room, request.user)
+        if through > member.last_read_message_id:
+            if not room.chat_messages.filter(pk=through).exists():
+                raise ValidationError('Bu xabar shu xonada topilmadi.')
+            RoomMembership.objects.filter(pk=member.pk, last_read_message_id__lt=through).update(last_read_message_id=through)
+            member.refresh_from_db(fields=['last_read_message_id'])
+        return Response({'last_read_id': member.last_read_message_id})

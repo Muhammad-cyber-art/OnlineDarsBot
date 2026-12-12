@@ -150,3 +150,12 @@ test('confirmation modal renders inline error inside dialog',()=>{
  assert.match(html,/class="activity-error"/);
  assert.match(html,/Server xatosi/);
 });
+test('classroom and sidebar provide a Mening darslarim back button while in room',()=>{
+ const shell=render('AppShell',{user:{id:1,name:'Teacher',is_teacher:true},busy:false,inRoom:true,view:'rooms',onBackToRooms:()=>{}});
+ const nav=shell.match(/<nav class="sidebar-nav">(.*?)<\/nav>/s)[1];
+ assert.match(nav,/Mening darslarim/);
+ assert.match(nav,/Jonli xona/);
+ const roomHtml=render('Classroom',{initial:{id:'test-room',title:'Frontend lesson',role:'teacher',members:[{id:1,name:'Teacher',role:'teacher'}],removed_members:[],media:{available:true},ended:false},user:{id:1},busy:false,run:()=>{},leave:()=>{},setError:()=>{},notice:()=>{}});
+ assert.match(roomHtml,/class="text-button back-to-rooms"/);
+ assert.match(roomHtml,/Mening darslarim/);
+});

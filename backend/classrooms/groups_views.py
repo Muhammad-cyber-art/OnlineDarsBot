@@ -75,7 +75,10 @@ def list_payload(user):
                 'title': room.title,
                 'ended': bool(room.ended_at),
             })
-    group_rows = list(TelegramGroup.objects.order_by('-is_active', '-updated_at')[:100])
+    visible_filter = Q(chat_id__in=by_chat.keys()) | Q(added_by_telegram_id__isnull=True)
+    if user.telegram_id > 0:
+        visible_filter |= Q(added_by_telegram_id=user.telegram_id)
+    group_rows = list(TelegramGroup.objects.filter(visible_filter).order_by('-is_active', '-updated_at')[:100])
     return {
         'groups': [serialize_group(group, by_chat.get(group.chat_id, [])) for group in group_rows],
         'rooms': [{'id': str(room.pk), 'title': room.title, 'ended': bool(room.ended_at), 'telegram_chat_id': room.telegram_chat_id} for room in managed_rooms],
@@ -85,6 +88,7 @@ def list_payload(user):
 class BotGroupSyncView(APIView):
     permission_classes = [AllowAny]
     authentication_classes = []
+    throttle_classes = []
 
     def post(self, request):
         secret = request.headers.get('X-Bot-Secret', '')

@@ -59,7 +59,11 @@ async def call(user, method, path, data=None):
     return response.json()
 
 async def register(user):
-    return await call(user, 'POST', '/internal/identity', {'id': user.id, 'first_name': user.first_name})
+    payload = {'id': user.id, 'first_name': user.first_name}
+    last_name = getattr(user, 'last_name', None)
+    if last_name:
+        payload['last_name'] = last_name
+    return await call(user, 'POST', '/internal/identity', payload)
 
 def parse_room_id(value):
     return str(uuid.UUID(str(value).strip()))
@@ -83,8 +87,8 @@ def group_gate_keyboard(error):
 async def joined(message, invitation, key=''):
     data=dict(invitation) if isinstance(invitation,dict) else parse_invitation(invitation)
     if key:data['key']=key
-    room=await call(message.from_user,'POST','/join',data)
     info=await register(message.from_user)
+    room=await call(message.from_user,'POST','/join',data)
     text='Dars tugagan. Saqlangan materiallarni ochishingiz mumkin.' if room['ended'] else ('Xush kelibsiz! Darsingiz tayyor.' if room['already_member'] else 'Darsga qo‘shildingiz. AccessKey yozish talab qilinmaydi.')
     await message.answer(room['title']+'\n'+text,reply_markup=open_keyboard(room['id'],info['login_code']))
     return room
@@ -348,6 +352,21 @@ async def group_status(event: ChatMemberUpdated):
         except Exception:
             pass
 
+async def resolve_tunnel_ip(tunnel_host, attempts=15, delay=1.0):
+    last_error = None
+    for attempt in range(attempts):
+        try:
+            tunnel_ip = await asyncio.to_thread(socket.gethostbyname, tunnel_host)
+            if not ipaddress.ip_address(tunnel_ip).is_global:
+                raise ValueError('Tunnel webhook must resolve to a public IP')
+            return tunnel_ip
+        except socket.gaierror as error:
+            last_error = error
+            if attempt + 1 < attempts:
+                await asyncio.sleep(delay)
+    raise last_error
+
+
 async def main():
     if not APP.startswith('https://'):
         raise SystemExit('Bot webhook requires a public HTTPS APP_URL. Local web demo works without the bot; configure the HTTPS tunnel next.')
@@ -373,10 +392,7 @@ async def main():
                     and tunnel_host.endswith('.trycloudflare.com')):
                 # Quick Tunnel DNS may not yet resolve at Telegram's resolver.
                 # Resolve afresh on every startup; HTTPS hostname/certificate checks remain enabled.
-                tunnel_ip = await asyncio.to_thread(socket.gethostbyname, tunnel_host)
-                if not ipaddress.ip_address(tunnel_ip).is_global:
-                    raise ValueError('Tunnel webhook must resolve to a public IP')
-                webhook_options['ip_address'] = tunnel_ip
+                webhook_options['ip_address'] = await resolve_tunnel_ip(tunnel_host)
             await bot.set_webhook(APP + '/telegram/webhook', secret_token=os.environ['BOT_WEBHOOK_SECRET'], allowed_updates=dp.resolve_used_update_types(), **webhook_options)
             print('Telegram webhook and Mini App menu ready.',flush=True)
             await asyncio.Event().wait()

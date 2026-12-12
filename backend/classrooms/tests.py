@@ -193,3 +193,41 @@ class SecurityTests(TestCase):
         RoomMembership.objects.create(room=self.room,user=user)
         self.as_user(user)
         self.assertEqual(self.client.get(self.base).data['removed_members'],[])
+
+    @patch('classrooms.services.livekit.sync_member', new_callable=AsyncMock)
+    def test_admin_cannot_manage_other_admin_and_restore_resets_admin_role(self, sync):
+        other_admin = get_user_model().objects.create(username='admin2', telegram_id=30, display_name='Admin 2')
+        other_membership = RoomMembership.objects.create(
+            room=self.room, user=other_admin, role='admin', can_mic=True, can_screen=True, can_camera=True
+        )
+        self.as_user(self.admin)
+        for action in ('kick', 'mute', 'revoke_screen'):
+            self.assertEqual(self.client.post(self.base + f'/members/{other_admin.pk}', {'action': action}).status_code, 403)
+        self.as_user(self.teacher)
+        self.assertEqual(self.client.post(self.base + f'/members/{other_admin.pk}', {'action': 'kick'}).status_code, 200)
+        other_membership.refresh_from_db()
+        self.assertTrue(other_membership.kicked)
+        self.as_user(self.admin)
+        self.assertEqual(self.client.post(self.base + f'/members/{other_admin.pk}', {'action': 'restore'}).status_code, 403)
+        self.as_user(self.teacher)
+        self.assertEqual(self.client.post(self.base + f'/members/{other_admin.pk}', {'action': 'restore'}).status_code, 200)
+        other_membership.refresh_from_db()
+        self.assertFalse(other_membership.kicked)
+        self.assertEqual(other_membership.role, 'student')
+        self.assertFalse(other_membership.can_mic)
+        self.assertFalse(other_membership.can_screen)
+        self.assertFalse(other_membership.can_camera)
+
+    def test_internal_identity_and_livekit_webhook_are_not_anon_throttled_and_handle_invalid_room(self):
+        for i in range(32):
+            res = self.client.post('/api/internal/identity', {'id': 900 + i, 'first_name': f'U{i}'}, HTTP_X_BOT_SECRET='internal-testing')
+            self.assertEqual(res.status_code, 200)
+        fake_event = type('Event', (), {
+            'event': 'participant_joined',
+            'room': type('Room', (), {'name': 'not-a-uuid'})(),
+            'participant': type('Participant', (), {'identity': str(self.student.pk)})(),
+        })()
+        with patch('classrooms.webhooks.api.WebhookReceiver.receive', return_value=fake_event):
+            for _ in range(32):
+                res = self.client.post('/api/livekit/webhook', b'{}', content_type='application/json')
+                self.assertEqual(res.status_code, 200)

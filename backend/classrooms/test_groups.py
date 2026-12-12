@@ -151,3 +151,44 @@ class BotGroupsTests(TestCase):
             room_res = self.client.get(f'/api/rooms/{self.room.pk}', secure=True)
             self.assertFalse(room_res.data['media']['available'])
             self.assertEqual(self.client.post(f'/api/rooms/{self.room.pk}/token', secure=True).status_code, 503)
+
+    @override_settings(TEACHER_IDS={701, 709})
+    def test_groups_listing_isolates_other_teachers_private_groups_and_sync_is_not_anon_throttled(self):
+        other_teacher = get_user_model().objects.create(
+            username='grp-teacher-2', telegram_id=709, display_name='Teacher 2', is_teacher=True
+        )
+        TelegramGroup.objects.create(
+            chat_id=-100111222,
+            title='Teacher 1 group',
+            chat_type='supergroup',
+            bot_status='administrator',
+            is_active=True,
+            added_by_telegram_id=701,
+        )
+        TelegramGroup.objects.create(
+            chat_id=-100333444,
+            title='Teacher 2 group',
+            chat_type='supergroup',
+            bot_status='administrator',
+            is_active=True,
+            added_by_telegram_id=709,
+        )
+        self.client.force_authenticate(self.teacher)
+        ids_1 = [g['chat_id'] for g in self.client.get('/api/groups').data['groups']]
+        self.assertIn(-100111222, ids_1)
+        self.assertNotIn(-100333444, ids_1)
+
+        self.client.force_authenticate(other_teacher)
+        ids_2 = [g['chat_id'] for g in self.client.get('/api/groups').data['groups']]
+        self.assertIn(-100333444, ids_2)
+        self.assertNotIn(-100111222, ids_2)
+
+        anon = APIClient()
+        for i in range(32):
+            res = anon.post(
+                '/api/internal/groups/sync',
+                {'chat_id': -100444000 - i, 'title': f'G{i}', 'chat_type': 'group', 'bot_status': 'member'},
+                format='json',
+                HTTP_X_BOT_SECRET='group-secret',
+            )
+            self.assertEqual(res.status_code, 200)

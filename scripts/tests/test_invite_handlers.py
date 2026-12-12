@@ -125,3 +125,23 @@ class EasyJoinHandlerTests(unittest.IsolatedAsyncioTestCase):
         )
         with patch.object(bot.http,'post',new_callable=AsyncMock):
             await bot.group_status(fresh_event)
+
+    async def test_resolve_tunnel_ip_retries_transient_dns_failure(self):
+        import socket
+        with patch.object(bot.socket,'gethostbyname',side_effect=[socket.gaierror(11001,'temporary'),'104.16.230.132']):
+            ip=await bot.resolve_tunnel_ip('demo.trycloudflare.com',attempts=3,delay=0)
+        self.assertEqual(ip,'104.16.230.132')
+
+    async def test_joined_registers_before_join_and_includes_last_name(self):
+        events=[]
+        user=SimpleNamespace(id=42,first_name='Ali',last_name='Valiyev')
+        message=SimpleNamespace(text='',from_user=user,answer=AsyncMock())
+        async def fake_call(u,method,path,data=None):
+            events.append(path)
+            if path=='/internal/identity':
+                self.assertEqual(data,{'id':42,'first_name':'Ali','last_name':'Valiyev'})
+                return {'id':1,'login_code':'code-1'}
+            return {'id':'room-1','title':'Lesson','ended':False,'already_member':False}
+        with patch.object(bot,'call',new_callable=AsyncMock,side_effect=fake_call):
+            await bot.joined(message,{'payload':PAYLOAD})
+        self.assertEqual(events,['/internal/identity','/join'])

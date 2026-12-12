@@ -103,6 +103,8 @@ class AccountAccessTests(TestCase):
         self.assertEqual(created.display_name, 'User')
         blank = identity({'id': 503, 'first_name': '   '})
         self.assertEqual(blank.display_name, 'User')
+        full = identity({'id': 504, 'first_name': 'Ali', 'last_name': 'Valiyev'})
+        self.assertEqual(full.display_name, 'Ali Valiyev')
 
         self.assertEqual(self.client.get('/api/auth/me').status_code, 403)
         self.bearer()

@@ -74,6 +74,7 @@ services:
     volumes:
       - ./deploy/nginx.conf:/etc/nginx/nginx.conf:ro
       - ./deploy/certs:/etc/nginx/certs:ro
+      - ./deploy/certbot:/var/www/certbot:ro
     depends_on: [backend, livekit, bot]
     tmpfs: [/var/cache/nginx:size=128m,mode=1777]
     mem_limit: 192m

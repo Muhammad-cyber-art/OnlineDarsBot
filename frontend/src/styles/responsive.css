@@ -387,7 +387,8 @@
   }
   .room-header-meta {
     margin-bottom: 11px;
-    height: 35px;
+    min-height: 35px;
+    height: auto;
   }
   .room-header-meta .eyebrow {
     font-size: 8px;

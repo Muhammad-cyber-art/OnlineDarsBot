@@ -1,15 +1,23 @@
 from aiogram import Bot
 from aiogram.types import FSInputFile
 from django.conf import settings
-async def deliver(path, chat_id, caption, filename):
-    async with Bot(settings.BOT_TOKEN) as bot:
+async def _bot_id(bot):
+    if getattr(bot, 'id', None):
+        return bot.id
+    return (await bot.get_me(request_timeout=15)).id
+
+
+async def deliver(path, chat_id, caption, filename, bot=None):
+    if bot is not None:
         message = await bot.send_document(chat_id, FSInputFile(path, filename=filename), caption=caption[:1024], request_timeout=180)
+        return message.document.file_id
+    async with Bot(settings.BOT_TOKEN) as local_bot:
+        message = await local_bot.send_document(chat_id, FSInputFile(path, filename=filename), caption=caption[:1024], request_timeout=180)
         return message.document.file_id
 async def verify_group(chat_id, telegram_id):
     async with Bot(settings.BOT_TOKEN) as bot:
         member = await bot.get_chat_member(chat_id, telegram_id)
-        me = await bot.get_me()
-        own = await bot.get_chat_member(chat_id, me.id)
+        own = await bot.get_chat_member(chat_id, await _bot_id(bot))
         return member.status in ('creator', 'administrator') and own.status == 'administrator'
 
 def _chat_invite_link(chat):
@@ -25,8 +33,8 @@ async def group_details(chat_id,telegram_id):
     from rest_framework.exceptions import APIException
     async with Bot(settings.BOT_TOKEN) as bot:
         try:
-            me=await bot.get_me(request_timeout=15)
-            member,own,chat=await asyncio.gather(bot.get_chat_member(chat_id,telegram_id,request_timeout=15),bot.get_chat_member(chat_id,me.id,request_timeout=15),bot.get_chat(chat_id,request_timeout=15))
+            bot_id = await _bot_id(bot)
+            member,own,chat=await asyncio.gather(bot.get_chat_member(chat_id,telegram_id,request_timeout=15),bot.get_chat_member(chat_id,bot_id,request_timeout=15),bot.get_chat(chat_id,request_timeout=15))
             if member.status in ('creator','administrator') and own.status=='administrator' and chat.type in ('group','supergroup'):
                 return {'id':chat_id,'title':chat.title or 'Telegram guruh','chat_type':chat.type,'invite_link':_chat_invite_link(chat)}
             return None
@@ -44,9 +52,9 @@ async def inspect_group(chat_id, telegram_id):
     from rest_framework.exceptions import APIException
     async with Bot(settings.BOT_TOKEN) as bot:
         try:
-            me = await bot.get_me(request_timeout=15)
+            bot_id = await _bot_id(bot)
             own, chat, member_count = await asyncio.gather(
-                bot.get_chat_member(chat_id, me.id, request_timeout=15),
+                bot.get_chat_member(chat_id, bot_id, request_timeout=15),
                 bot.get_chat(chat_id, request_timeout=15),
                 bot.get_chat_member_count(chat_id, request_timeout=15),
             )

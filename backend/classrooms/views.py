@@ -107,11 +107,14 @@ class MemberView(APIView):
             target = get_object_or_404(RoomMembership.objects.select_related('room', 'user'), room=room, user_id=user_id)
             if target.role == 'teacher':
                 raise PermissionDenied('Teacher is protected')
+            if target.role == 'admin' and actor.role != 'teacher':
+                raise PermissionDenied('Only the teacher manages administrators')
             if action == 'restore':
                 if not target.kicked:return Response({'ok':True})
                 target.kicked=False
-                if target.role=='student':target.can_mic=target.can_screen=target.can_camera=False
-                target.save(update_fields=['kicked','can_mic','can_screen','can_camera'])
+                target.role='student'
+                target.can_mic=target.can_screen=target.can_camera=False
+                target.save(update_fields=['role','kicked','can_mic','can_screen','can_camera'])
                 activity.member_changed(room, target, 'restore')
                 return Response({'ok':True})
             if target.kicked:

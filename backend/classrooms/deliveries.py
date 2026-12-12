@@ -16,16 +16,16 @@ class UploadView(APIView):
         room=get_object_or_404(LessonRoom,pk=room_id)
         membership(room,request.user,manage=True)
         if request.user.telegram_id<=0:raise ValidationError('Lokal demo hisobi haqiqiy Telegram fayllarini yubora olmaydi.')
-        lock=deliveries.acquire(room.pk);upload=None;started=time.monotonic()
+        lock=None;upload=None
         try:
             upload=request.FILES.get('file')
             if not upload or not 0<upload.size<=settings.MAX_UPLOAD_BYTES:raise ValidationError('45 MiB gacha bo‘lgan faylni tanlang.')
             try:identifier=str(uuid.UUID(request.data.get('upload_id') or str(uuid.uuid4())))
             except (ValueError,TypeError):raise ValidationError('Yuborish identifikatori noto‘g‘ri.')
-            if deliveries.cache.get(deliveries.slot_key(room.pk))!=lock:raise ValidationError('Yuklash juda uzoq davom etdi. Faylni qayta tanlang.')
             target=request.data.get('target','self')
             note=request.data.get('note','').strip()
             if len(note)>500:raise ValidationError('Izoh 500 belgidan oshmasin.')
+            lock=deliveries.acquire(room.pk);started=time.monotonic()
             existing=deliveries.cache.get(deliveries.report_key(room.pk,identifier))
             if existing and existing['sender']!=request.user.pk:raise ValidationError('Bu yuborish identifikatori allaqachon ishlatilgan.')
             if existing and (existing['target']!=target or existing['name']!=upload.name or existing['size']!=upload.size or existing['note']!=note):
@@ -40,7 +40,7 @@ class UploadView(APIView):
             return Response(result)
         finally:
             if upload:upload.close()
-            deliveries.release(lock,room.pk)
+            if lock:deliveries.release(lock,room.pk)
 
 class DeliveryListView(APIView):
     def get(self,request,room_id):

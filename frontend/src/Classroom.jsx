@@ -22,7 +22,7 @@ import InteractionDrawer from './room/InteractionDrawer';
 import HandNotificationStack from './room/HandNotificationStack';
 import {createHandTracker,notificationPermission,requestNotificationPermission,sendBrowserHandNotification} from './room/handNotifications';
 
-export default function Classroom({initial,user,busy,run,leave,error,setError,notice,onConnect,navigationRequest,onSectionChange,roomSyncVersion=0}){
+export default function Classroom({initial,user,busy,run,leave,error,setError,notice,onConnect,navigationRequest,onSectionChange,roomSyncVersion=0,onRegisterBack}){
  const room=useRoomContext(),connectionState=useConnectionState();
  const {localParticipant,isMicrophoneEnabled,isScreenShareEnabled}=useLocalParticipant();
  const [detail,setDetail]=useState(initial),[recording,setRecording]=useState(false),[version,setVersion]=useState(0),[deliveryTarget,setDeliveryTarget]=useState('self');
@@ -207,8 +207,15 @@ export default function Classroom({initial,user,busy,run,leave,error,setError,no
  const screenSupported=Boolean(navigator.mediaDevices?.getDisplayMedia);
  const screenAllowed=!detail.ended&&connected&&(canScreen||isScreenShareEnabled)&&(screenSupported||isScreenShareEnabled);
  const screenReason=detail.ended?'Dars yakunlangan':!connected?'Avval jonli darsga ulaning':!canScreen&&!isScreenShareEnabled?'Ekran ulashish uchun o‘qituvchi ruxsati kerak':!screenSupported?'Bu brauzer ekran ulashishni qo‘llamaydi':'';
+ const handleBack=()=>{if(connected||recording)setConfirm('leave');else run(leave);};
+ const backRef=useRef(handleBack);backRef.current=handleBack;
+ useEffect(()=>{
+  if(!onRegisterBack)return;
+  onRegisterBack(()=>backRef.current());
+  return ()=>onRegisterBack(null);
+ },[onRegisterBack]);
  return <RoomPresenceProvider room={room} connected={connected}><main id="main-content" className="classroom">
-  <PresenceHeader detail={detail} connected={connected} connecting={connecting} busy={busy} activity={interaction.state} notifPermission={managed&&!detail.ended?notifPermission:'unsupported'} onEnableNotifications={enableNotifications} onQueue={()=>setInteractionPanel('queue')} onRefresh={()=>run(async()=>{await reload();await interaction.refresh();notice('Xona holati yangilandi.');})}/>
+  <PresenceHeader detail={detail} connected={connected} connecting={connecting} busy={busy} activity={interaction.state} notifPermission={managed&&!detail.ended?notifPermission:'unsupported'} onEnableNotifications={enableNotifications} onBack={handleBack} onQueue={()=>setInteractionPanel('queue')} onRefresh={()=>run(async()=>{await reload();await interaction.refresh();notice('Xona holati yangilandi.');})}/>
   {managed&&detail.ended&&mediaCleanupPending&&<section className="card cleanup-warning" role="alert"><Icon name="info"/><p>Dars yopildi. Boshqa qatnashchilarning jonli ulanishlari hali uzilmagan bo‘lishi mumkin.</p><button disabled={busy} onClick={()=>run(retryMediaCleanup)}>Ulanishlarni uzishni takrorlash</button></section>}
   <div className="room-tabs" role="tablist" aria-label="Xona bo‘limlari" onKeyDown={event=>{const tabs=Array.from(event.currentTarget.querySelectorAll('[role=tab]'));const current=tabs.indexOf(document.activeElement);let next;if(event.key==='ArrowRight')next=(current+1)%tabs.length;else if(event.key==='ArrowLeft')next=(current-1+tabs.length)%tabs.length;else if(event.key==='Home')next=0;else if(event.key==='End')next=tabs.length-1;else return;event.preventDefault();tabs[next].focus();tabs[next].click();}}>{[['live','headphones','Jonli xona'],['materials','folder','Yozuvlar'],...(managed?[['management','settings','Boshqaruv']]:[])].map(([value,icon,label])=><button id={'tab-'+value} role="tab" tabIndex={tab===value?0:-1} aria-selected={tab===value} aria-controls={'panel-'+value} key={value} onClick={()=>setTab(value)}><Icon name={icon} size={17}/>{label}</button>)}</div>
   <div role="tabpanel" id="panel-live" aria-labelledby="tab-live" hidden={tab!=='live'}>

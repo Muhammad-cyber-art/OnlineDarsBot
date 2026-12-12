@@ -93,7 +93,7 @@ async def dispatch(report,room,actor,path=None,deadline=None):
                     timeout=max(2,min(90,deadline-time.monotonic()))
                     if not report['file_id']:
                         if not path:raise ValueError('Local file is required')
-                        report['file_id']=await asyncio.wait_for(telegram.deliver(path,recipient['chat_id'],caption,filename=report['name']),timeout)
+                        report['file_id']=await asyncio.wait_for(telegram.deliver(path,recipient['chat_id'],caption,filename=report['name'],bot=bot),timeout)
                     else:
                         await bot.send_document(recipient['chat_id'],report['file_id'],caption=caption,request_timeout=min(20,timeout))
                 try:
