@@ -379,7 +379,7 @@
     font-size: 23px;
   }
   .classroom {
-    padding: 18px 18px 32px;
+    padding: 18px 18px calc(var(--bottom-height) + env(safe-area-inset-bottom) + 36px);
     max-width: 600px;
   }
   .room-header {

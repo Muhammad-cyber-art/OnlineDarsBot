@@ -1,7 +1,7 @@
 .classroom {
   width: 100%;
   max-width: 1200px;
-  padding: 24px 38px 40px;
+  padding: 24px 38px calc(var(--bottom-height) + env(safe-area-inset-bottom) + 36px);
   margin: 0 auto;
   min-width: 0;
 }

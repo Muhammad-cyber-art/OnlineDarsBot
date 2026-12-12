@@ -1,7 +1,7 @@
 import test,{after} from 'node:test';
 import assert from 'node:assert/strict';
 import {build} from 'esbuild';
-import {mkdtemp,rm,mkdir} from 'node:fs/promises';
+import {mkdtemp,rm,mkdir,readFile} from 'node:fs/promises';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import path from 'node:path';
 
@@ -158,4 +158,10 @@ test('classroom and sidebar provide a Mening darslarim back button while in room
  const roomHtml=render('Classroom',{initial:{id:'test-room',title:'Frontend lesson',role:'teacher',members:[{id:1,name:'Teacher',role:'teacher'}],removed_members:[],media:{available:true},ended:false},user:{id:1},busy:false,run:()=>{},leave:()=>{},setError:()=>{},notice:()=>{}});
  assert.match(roomHtml,/class="text-button back-to-rooms"/);
  assert.match(roomHtml,/Mening darslarim/);
+});
+test('classroom reserves bottom padding above the fixed bottom navigation bar',async()=>{
+ for(const cssPath of ['../src/styles/room.css','../src/styles/responsive.css']){
+  const css=await readFile(new URL(cssPath,import.meta.url),'utf8');
+  assert.match(css,/\.classroom\s*\{[^}]*calc\(var\(--bottom-height\)\s*\+\s*env\(safe-area-inset-bottom\)/s);
+ }
 });
