@@ -49,7 +49,7 @@ services:
     depends_on:
       migrate: {condition: service_completed_successfully}
       redis: {condition: service_started}
-    tmpfs: [/tmp:size=256m,mode=1777]
+    tmpfs: ["/tmp:size=256m,mode=1777"]
     mem_limit: 512m
   bot:
     <<: *common
@@ -76,7 +76,7 @@ services:
       - ./deploy/certs:/etc/nginx/certs:ro
       - ./deploy/certbot:/var/www/certbot:ro
     depends_on: [backend, livekit, bot]
-    tmpfs: [/var/cache/nginx:size=128m,mode=1777]
+    tmpfs: ["/var/cache/nginx:size=128m,mode=1777"]
     mem_limit: 192m
 volumes:
   postgres-data:
