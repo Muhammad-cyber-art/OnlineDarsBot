@@ -3,7 +3,7 @@ import secrets
 from django.conf import settings
 from django.db.models import Q
 from rest_framework import serializers
-from rest_framework.exceptions import AuthenticationFailed
+from rest_framework.exceptions import AuthenticationFailed, ValidationError
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -21,9 +21,25 @@ class BotGroupSyncSerializer(serializers.Serializer):
         required=False,
         default='member',
     )
-    actor_telegram_id = serializers.IntegerField(min_value=1, required=False, allow_null=True)
-    member_count = serializers.IntegerField(min_value=0, required=False, allow_null=True)
+    actor_telegram_id = serializers.IntegerField(min_value=1, max_value=2**63 - 1, required=False, allow_null=True)
+    member_count = serializers.IntegerField(min_value=0, max_value=2**31 - 1, required=False, allow_null=True)
     invite_link = serializers.CharField(max_length=255, required=False, allow_blank=True, allow_null=True)
+
+    def validate_title(self, value):
+        return value.replace('\x00', '')
+
+    def validate_invite_link(self, value):
+        return value.replace('\x00', '') if value else value
+
+
+def parse_chat_id(value):
+    try:
+        cid = int(value)
+    except (TypeError, ValueError):
+        raise ValidationError('Guruh identifikatori noto‘g‘ri.')
+    if not -(2**63) <= cid <= -1:
+        raise ValidationError('Guruh identifikatori noto‘g‘ri.')
+    return cid
 
 
 class GroupRoomActionSerializer(serializers.Serializer):
@@ -111,7 +127,7 @@ class GroupSyncView(APIView):
     permission_classes = [IsTeacher]
 
     def post(self, request, chat_id):
-        result = groups.refresh_group(int(chat_id), request.user)
+        result = groups.refresh_group(parse_chat_id(chat_id), request.user)
         return Response({**list_payload(request.user), 'actor_is_admin': result['actor_is_admin']})
 
 
@@ -124,7 +140,7 @@ class GroupBindView(APIView):
         result = groups.bind_group(
             serializer.validated_data['room_id'],
             request.user,
-            int(chat_id),
+            parse_chat_id(chat_id),
             require_group_membership=serializer.validated_data.get('require_group_membership'),
         )
         return Response({'ok': True, **result, **list_payload(request.user)})
@@ -136,7 +152,7 @@ class GroupUnbindView(APIView):
     def post(self, request, chat_id):
         serializer = GroupRoomActionSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        groups.unbind_group(serializer.validated_data['room_id'], request.user, int(chat_id))
+        groups.unbind_group(serializer.validated_data['room_id'], request.user, parse_chat_id(chat_id))
         return Response({'ok': True, **list_payload(request.user)})
 
 
@@ -146,7 +162,7 @@ class GroupSendInviteView(APIView):
     def post(self, request, chat_id):
         serializer = GroupRoomActionSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        result = groups.send_invite_to_group(int(chat_id), serializer.validated_data['room_id'], request.user)
+        result = groups.send_invite_to_group(parse_chat_id(chat_id), serializer.validated_data['room_id'], request.user)
         return Response({**result, **list_payload(request.user)})
 
 
@@ -154,5 +170,5 @@ class GroupLeaveView(APIView):
     permission_classes = [IsTeacher]
 
     def post(self, request, chat_id):
-        groups.remove_bot_from_group(int(chat_id), request.user)
+        groups.remove_bot_from_group(parse_chat_id(chat_id), request.user)
         return Response({'ok': True, **list_payload(request.user)})

@@ -60,7 +60,7 @@ def room_response(room,member,existing):
 def join(actor,data):
     from .groups import verify_group_membership
     invite=get_object_or_404(RoomInvite,token=data['token'])
-    room=LessonRoom.objects.select_related('group').select_for_update().get(pk=invite.room_id)
+    room=LessonRoom.objects.select_for_update().get(pk=invite.room_id)
     member=RoomMembership.objects.filter(room=room,user=actor).first()
     if member:
         if member.kicked:raise PermissionDenied('Siz bu xonadan chiqarilgansiz.')

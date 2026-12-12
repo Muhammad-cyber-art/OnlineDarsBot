@@ -231,3 +231,37 @@ class SecurityTests(TestCase):
             for _ in range(32):
                 res = self.client.post('/api/livekit/webhook', b'{}', content_type='application/json')
                 self.assertEqual(res.status_code, 200)
+
+    def test_postgres_integer_bounds_and_nul_bytes_are_rejected_cleanly(self):
+        huge = 2**63
+        self.as_user(self.teacher)
+        self.assertEqual(self.client.post(self.base + f'/members/{huge}', {'action': 'mute'}).status_code, 404)
+        self.assertEqual(self.client.post(self.base + '/queue', {'action': 'dismiss', 'user_id': huge}).status_code, 400)
+        self.assertEqual(self.client.post(self.base + '/chat/read', {'through_id': huge}).status_code, 400)
+        self.assertEqual(self.client.post(self.base + '/admins', {'telegram_id': huge, 'enabled': True}).status_code, 400)
+        self.assertEqual(self.client.post(self.base + '/bind', {'chat_id': -huge - 1}).status_code, 400)
+        with override_settings(TEACHER_IDS={self.teacher.telegram_id}):
+            self.assertEqual(self.client.post('/api/rooms', {'title': 'Bad\x00Title'}).status_code, 400)
+        self.assertEqual(self.client.post('/api/join', {'token': 'bad\x00token'}).status_code, 400)
+        res = self.client.post('/api/internal/identity', {'id': huge, 'first_name': 'Huge'}, HTTP_X_BOT_SECRET='internal-testing')
+        self.assertEqual(res.status_code, 400)
+        clean = self.client.post('/api/internal/identity', {'id': 955, 'first_name': 'Ali\x00'}, HTTP_X_BOT_SECRET='internal-testing')
+        self.assertEqual(clean.status_code, 200)
+        self.assertEqual(get_user_model().objects.get(telegram_id=955).display_name, 'Ali')
+
+    def test_token_and_join_queries_never_combine_outer_join_with_select_for_update(self):
+        from django.db import connections
+        from django.test.utils import CaptureQueriesContext
+        conn = connections['default']
+        invite = RoomInvite.objects.create(room=self.room, expires_at=timezone.now() + timedelta(hours=1))
+        self.as_user(self.student)
+        with CaptureQueriesContext(conn) as queries:
+            self.assertEqual(self.client.post('/api/join', {'token': invite.token}).status_code, 200)
+            self.assertEqual(self.client.post(self.base + '/token').status_code, 200)
+        # Ensure neither view builds LessonRoom.select_related(...).select_for_update().
+        import inspect
+        from classrooms import views as classroom_views
+        from classrooms.services import invites as invite_services
+        self.assertNotIn("select_related('group').select_for_update", inspect.getsource(classroom_views.TokenView.post))
+        self.assertNotIn("select_related('group').select_for_update", inspect.getsource(invite_services.join))
+        self.assertGreater(len(queries), 0)

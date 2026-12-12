@@ -80,7 +80,7 @@ class HandSerializer(serializers.Serializer):
 
 class QueueSerializer(serializers.Serializer):
     action = serializers.ChoiceField(choices=['next', 'finish', 'dismiss', 'clear'])
-    user_id = serializers.IntegerField(min_value=1, required=False)
+    user_id = serializers.IntegerField(min_value=1, max_value=2**63 - 1, required=False)
 
 
 class MessageSerializer(serializers.Serializer):
@@ -94,7 +94,7 @@ class MessageSerializer(serializers.Serializer):
 
 
 class CursorSerializer(serializers.Serializer):
-    through_id = serializers.IntegerField(min_value=0)
+    through_id = serializers.IntegerField(min_value=0, max_value=2**63 - 1)
 
 
 class ActivityView(APIView):

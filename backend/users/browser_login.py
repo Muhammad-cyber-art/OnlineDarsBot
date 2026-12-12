@@ -47,10 +47,11 @@ class BrowserLoginCompleteView(APIView):
     throttle_scope='browser_complete'
     def post(self,request):
         verifier=request.data.get('verifier')
-        if not isinstance(verifier,str) or len(verifier)!=43:
+        login_id=str(request.data.get('id',''))[:64]
+        if not isinstance(verifier,str) or len(verifier)!=43 or '\x00' in login_id:
             raise AuthenticationFailed('Kirish so‘rovi haqiqiy emas.')
         with transaction.atomic():
-            login=get_object_or_404(BrowserLogin.objects.select_for_update(),pk=str(request.data.get('id',''))[:64])
+            login=get_object_or_404(BrowserLogin.objects.select_for_update(),pk=login_id)
             if login.status=='consumed':
                 return Response({'detail':'Bu kirish so‘rovi ishlatilgan. Yangisini boshlang.'},status=410)
             if not secrets.compare_digest(login.verifier_hash,digest(verifier)):

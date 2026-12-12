@@ -30,7 +30,10 @@ def targets(room,actor,target):
     if target=='self':
         members=members.filter(user=actor)
     elif target!='all':
-        try:members=members.filter(user_id=int(target))
+        try:
+            target_id=int(target)
+            if not 1<=target_id<=2**63-1:raise ValueError
+            members=members.filter(user_id=target_id)
         except (TypeError,ValueError):raise ValidationError('Qabul qiluvchini ro‘yxatdan tanlang.')
     result=[{'chat_id':m.user.telegram_id,'user_id':m.user_id,'name':m.user.display_name,'status':'pending','message':''} for m in members]
     if not result:raise ValidationError('Yuborish uchun ruxsatli qabul qiluvchi topilmadi.')

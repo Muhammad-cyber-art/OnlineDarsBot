@@ -11,7 +11,10 @@ class SessionAuthentication(BaseAuthentication):
             if not settings.BOT_INTERNAL_SECRET or not secrets.compare_digest(internal, settings.BOT_INTERNAL_SECRET):
                 raise AuthenticationFailed('Bot authentication failed')
             try:
-                user = get_user_model().objects.get(telegram_id=int(request.headers['X-Telegram-ID']), is_active=True)
+                tid = int(request.headers['X-Telegram-ID'])
+                if not -(2**63) <= tid <= 2**63 - 1:
+                    raise ValueError
+                user = get_user_model().objects.get(telegram_id=tid, is_active=True)
                 if user.telegram_id <= 0 and not settings.LOCAL_DEMO_ENABLED:
                     raise AuthenticationFailed('Local demo sessions are disabled')
                 return user, None

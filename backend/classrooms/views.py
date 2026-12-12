@@ -5,6 +5,7 @@ from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
 from django.db import transaction
+from django.http import Http404
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework.views import APIView
@@ -88,7 +89,7 @@ class JoinView(APIView):
 class TokenView(APIView):
     def post(self, request, room_id):
         with transaction.atomic():
-            room = get_object_or_404(LessonRoom.objects.select_related('group').select_for_update(), pk=room_id)
+            room = get_object_or_404(LessonRoom.objects.select_for_update(), pk=room_id)
             active(room)
             me = membership(room, request.user)
             groups.verify_group_membership(room, request.user)
@@ -99,6 +100,8 @@ class TokenView(APIView):
 
 class MemberView(APIView):
     def post(self, request, room_id, user_id):
+        if user_id < 1 or user_id > 2**63 - 1:
+            raise Http404
         action = validated(ActionSerializer, request.data)['action']
         with transaction.atomic():
             room = get_object_or_404(LessonRoom.objects.select_for_update(), pk=room_id)

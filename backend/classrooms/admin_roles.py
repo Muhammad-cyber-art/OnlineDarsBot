@@ -3,7 +3,7 @@ from rest_framework.views import APIView
 from rest_framework.response import Response
 from .services.roles import assign_admin
 class RoleSerializer(serializers.Serializer):
-    telegram_id = serializers.IntegerField(min_value=1)
+    telegram_id = serializers.IntegerField(min_value=1, max_value=2**63 - 1)
     enabled = serializers.BooleanField()
 class AdminRoleView(APIView):
     def post(self, request, room_id):

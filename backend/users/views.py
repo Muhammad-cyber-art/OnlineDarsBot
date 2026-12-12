@@ -14,12 +14,14 @@ from rest_framework.exceptions import AuthenticationFailed, ValidationError
 from rest_framework.permissions import AllowAny
 def identity(data):
     uid = int(data['id'])
+    if not -(2**63) <= uid <= 2**63 - 1:
+        raise ValidationError('Invalid Telegram ID')
     if uid <= 0 and not settings.LOCAL_DEMO_ENABLED:
         raise ValidationError('Local demo identities are disabled')
     if get_user_model().objects.filter(telegram_id=uid, is_active=False).exists():
         raise AuthenticationFailed('Account is disabled')
-    first_name = str(data.get('first_name') or '').strip()
-    last_name = str(data.get('last_name') or '').strip()
+    first_name = str(data.get('first_name') or '').replace('\x00', '').strip()
+    last_name = str(data.get('last_name') or '').replace('\x00', '').strip()
     raw_name = ' '.join(part for part in (first_name, last_name) if part)
     user, _ = get_user_model().objects.update_or_create(telegram_id=uid, defaults={
         'username': f'tg_{uid}', 'display_name': (raw_name or 'User')[:150],
