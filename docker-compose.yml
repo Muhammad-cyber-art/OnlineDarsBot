@@ -21,19 +21,20 @@ services:
     <<: *common
     image: postgres:16-alpine
     env_file: .env
+    command: ["postgres", "-c", "shared_buffers=64MB", "-c", "work_mem=2MB", "-c", "maintenance_work_mem=32MB", "-c", "max_connections=30"]
     volumes: [postgres-data:/var/lib/postgresql/data]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
       interval: 10s
       timeout: 3s
       retries: 10
-    mem_limit: 384m
+    mem_limit: 256m
   redis:
     <<: *common
     image: redis:7-alpine
-    command: redis-server --maxmemory 192mb --maxmemory-policy noeviction --appendonly yes
+    command: redis-server --maxmemory 64mb --maxmemory-policy noeviction --appendonly yes
     volumes: [redis-data:/data]
-    mem_limit: 256m
+    mem_limit: 96m
   migrate:
     build: ./backend
     env_file: .env
@@ -49,15 +50,15 @@ services:
     depends_on:
       migrate: {condition: service_completed_successfully}
       redis: {condition: service_started}
-    tmpfs: ["/tmp:size=256m,mode=1777"]
-    mem_limit: 512m
+    tmpfs: ["/tmp:size=96m,mode=1777"]
+    mem_limit: 320m
   bot:
     <<: *common
     build: ./bot
     env_file: .env
     environment: *production-environment
     depends_on: [backend, redis]
-    mem_limit: 192m
+    mem_limit: 128m
   livekit:
     <<: *common
     image: livekit/livekit-server:v1.13.11
@@ -76,8 +77,8 @@ services:
       - ./deploy/certs:/etc/nginx/certs:ro
       - ./deploy/certbot:/var/www/certbot:ro
     depends_on: [backend, livekit, bot]
-    tmpfs: ["/var/cache/nginx:size=128m,mode=1777"]
-    mem_limit: 192m
+    tmpfs: ["/var/cache/nginx:size=32m,mode=1777"]
+    mem_limit: 96m
 volumes:
   postgres-data:
   redis-data:

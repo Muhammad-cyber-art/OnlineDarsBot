@@ -42,20 +42,25 @@ def page(room, before=None):
     return {'messages': [message_data(item) for item in reversed(items[:PAGE_SIZE])], 'has_more': len(items) > PAGE_SIZE}
 
 
+def _unread_summary(room, member):
+    latest = room.chat_messages.order_by('-id').values_list('id', flat=True).first() or 0
+    unread_count = (
+        room.chat_messages.filter(id__gt=member.last_read_message_id).exclude(sender_id=member.user_id).count()
+        if latest > member.last_read_message_id
+        else 0
+    )
+    return latest, unread_count
+
+
 def snapshot(room, member):
     hands = list(queue(room)[:MAX_HANDS])
-    latest = room.chat_messages.order_by('-id').values_list('id', flat=True).first() or 0
+    latest, unread_count = _unread_summary(room, member)
     floor = (
         RoomMembership.objects.filter(room=room, user_id=room.floor_user_id, kicked=False, user__is_active=True)
         .select_related('user')
         .first()
         if room.floor_user_id
         else None
-    )
-    unread_count = (
-        room.chat_messages.filter(id__gt=member.last_read_message_id).exclude(sender_id=member.user_id).count()
-        if latest > member.last_read_message_id
-        else 0
     )
     return {'version': room.interaction_version, 'ended': bool(room.ended_at),
             'me': {'role': member.role, 'can_mic': member.can_mic, 'can_screen': member.can_screen, 'can_camera': member.can_camera},
@@ -104,6 +109,24 @@ class ActivityView(APIView):
     def get(self, request, room_id):
         room = get_object_or_404(LessonRoom, pk=room_id)
         member = membership(room, request.user)
+        since = request.query_params.get('since_version')
+        if since is not None:
+            try:
+                since_version = int(since)
+            except (TypeError, ValueError):
+                since_version = None
+            if since_version == room.interaction_version:
+                latest, unread_count = _unread_summary(room, member)
+                payload = {
+                    'unchanged': True,
+                    'version': room.interaction_version,
+                    'latest_id': latest,
+                    'last_read_id': member.last_read_message_id,
+                    'unread_count': unread_count,
+                }
+                response = Response(payload)
+                response['Cache-Control'] = 'no-store'
+                return response
         response = Response(snapshot(room, member))
         response['Cache-Control'] = 'no-store'
         return response

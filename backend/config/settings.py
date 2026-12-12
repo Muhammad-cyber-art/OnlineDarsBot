@@ -16,7 +16,7 @@ MIDDLEWARE = ['django.middleware.security.SecurityMiddleware', 'django.middlewar
 ROOT_URLCONF = 'config.urls'
 WSGI_APPLICATION = 'config.wsgi.application'
 AUTH_USER_MODEL = 'users.User'
-DATABASES = {'default': {'ENGINE': 'django.db.backends.postgresql', 'NAME': os.getenv('POSTGRES_DB', 'lessons'), 'USER': os.getenv('POSTGRES_USER', 'lessons'), 'PASSWORD': os.getenv('POSTGRES_PASSWORD', ''), 'HOST': os.getenv('POSTGRES_HOST', 'postgres'), 'PORT': '5432', 'CONN_MAX_AGE': 60}}
+DATABASES = {'default': {'ENGINE': 'django.db.backends.postgresql', 'NAME': os.getenv('POSTGRES_DB', 'lessons'), 'USER': os.getenv('POSTGRES_USER', 'lessons'), 'PASSWORD': os.getenv('POSTGRES_PASSWORD', ''), 'HOST': os.getenv('POSTGRES_HOST', 'postgres'), 'PORT': '5432', 'CONN_MAX_AGE': 20}}
 CACHES = {'default': {'BACKEND': 'django.core.cache.backends.redis.RedisCache', 'LOCATION': os.getenv('REDIS_URL', 'redis://redis:6379/1')}}
 if os.getenv('SQLITE_TEST') == '1':
     DATABASES = {'default': {'ENGINE': 'django.db.backends.sqlite3', 'NAME': BASE_DIR / 'test.sqlite3'}}

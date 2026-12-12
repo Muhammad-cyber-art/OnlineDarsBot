@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {ACTIVITY_TOPIC,mergeMessages,serverActivityEvent,canMarkChatRead} from '../src/room/activityState.js';
+import {ACTIVITY_TOPIC,mergeActivityDelta,mergeMessages,serverActivityEvent,canMarkChatRead} from '../src/room/activityState.js';
 
 test('message reconciliation deduplicates pages, preserves ordering and bounds memory',()=>{
  const result=mergeMessages([{id:2,text:'old'},{id:1,text:'first'}],[{id:2,text:'same id updated'},{id:3,text:'new'}]);
@@ -19,4 +19,13 @@ test('read receipts require an open visible chat scrolled to the latest message'
  for(const value of [{panel:'queue'},{visible:false},{atBottom:false},{lastReadId:20}]){
   assert.equal(canMarkChatRead({...visible,...value}),false);
  }
+});
+test('unchanged activity delta updates unread counters without discarding snapshot',()=>{
+ const previous={version:5,ended:false,queue:[{user_id:2,name:'Aziza'}],latest_id:10,last_read_id:8,unread_count:2};
+ const merged=mergeActivityDelta(previous,{unchanged:true,version:5,latest_id:10,last_read_id:10,unread_count:0});
+ assert.equal(merged.version,5);
+ assert.equal(merged.queue.length,1);
+ assert.equal(merged.last_read_id,10);
+ assert.equal(merged.unread_count,0);
+ assert.equal(mergeActivityDelta(null,{unchanged:true,version:5}),null);
 });

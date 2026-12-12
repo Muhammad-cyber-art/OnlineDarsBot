@@ -12,3 +12,8 @@ export function serverActivityEvent(payload,participant,topic){
 export function canMarkChatRead({panel,visible,atBottom,latestId,lastReadId}){
  return panel==='chat'&&visible&&atBottom&&latestId>lastReadId;
 }
+export function mergeActivityDelta(oldState,next){
+ if(!next?.unchanged)return next;
+ if(!oldState)return null;
+ return {...oldState,latest_id:next.latest_id,last_read_id:next.last_read_id,unread_count:next.unread_count};
+}

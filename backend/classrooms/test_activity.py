@@ -243,3 +243,28 @@ class ActivityTests(TestCase):
         self.assertTrue(self.owner.can_mic)
         self.assertFalse(RoomMembership.objects.get(room=self.room, user=self.other).can_mic)
         self.assertIsNone(LessonRoom.objects.get(pk=self.room.pk).floor_user_id)
+
+    def test_activity_since_version_skips_full_snapshot_until_room_changes(self):
+        self.message('Salom')
+        self.client.force_authenticate(self.other)
+        initial = self.client.get(self.base + '/activity').data
+        version = initial['version']
+        self.assertEqual(initial['unread_count'], 1)
+        self.assertIn('messages', initial)
+
+        same = self.client.get(self.base + f'/activity?since_version={version}').data
+        self.assertTrue(same['unchanged'])
+        self.assertEqual(same['version'], version)
+        self.assertEqual(same['unread_count'], 1)
+        self.assertNotIn('messages', same)
+
+        self.post('/chat/read', {'through_id': initial['latest_id']})
+        read_same = self.client.get(self.base + f'/activity?since_version={version}').data
+        self.assertTrue(read_same['unchanged'])
+        self.assertEqual(read_same['unread_count'], 0)
+
+        self.raise_hand(self.other)
+        changed = self.client.get(self.base + f'/activity?since_version={version}').data
+        self.assertNotIn('unchanged', changed)
+        self.assertGreater(changed['version'], version)
+        self.assertEqual(len(changed['queue']), 1)

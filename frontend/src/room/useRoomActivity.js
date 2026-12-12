@@ -1,7 +1,7 @@
 import {useCallback,useEffect,useRef,useState} from 'react';
 import {RoomEvent,ConnectionState} from 'livekit-client';
 import {api} from '../api';
-import {mergeMessages,serverActivityEvent} from './activityState';
+import {mergeActivityDelta,mergeMessages,serverActivityEvent} from './activityState';
 
 export default function useRoomActivity(room,roomId,onMembershipChange){
  const [state,setState]=useState(null),[messages,setMessages]=useState([]),[problem,setProblem]=useState(''),[hasMore,setHasMore]=useState(false);
@@ -13,11 +13,20 @@ export default function useRoomActivity(room,roomId,onMembershipChange){
   if(inflight.current){queued.current=true;return inflight.current;}
   const task=(async()=>{
    try{
-    const next=await api(base+'/activity');
+    const since=current.current?.version;
+    const next=await api(base+'/activity'+(since!==undefined?'?since_version='+since:''));
     if(!alive.current)return;
     const old=current.current;
     if(old&&next.version<old.version)return;
     if(old&&next.last_read_id<old.last_read_id){queued.current=true;return;}
+    if(next.unchanged){
+     const merged=mergeActivityDelta(old,next);
+     if(!merged)return;
+     current.current=merged;
+     setProblem('');
+     setState(previous=>previous&&previous.version===merged.version&&previous.latest_id===merged.latest_id&&previous.last_read_id===merged.last_read_id&&previous.unread_count===merged.unread_count?previous:merged);
+     return;
+    }
     current.current=next;
     setProblem('');
     setState(previous=>previous&&previous.version===next.version&&previous.last_read_id===next.last_read_id&&previous.unread_count===next.unread_count&&previous.ended===next.ended&&previous.can_manage===next.can_manage?previous:next);
@@ -44,9 +53,9 @@ export default function useRoomActivity(room,roomId,onMembershipChange){
     const watchBackground=Boolean(current.current?.can_manage||(typeof Notification!=='undefined'&&Notification.permission==='granted'));
     if(document.visibilityState==='visible'||watchBackground)await refresh();
     if(alive.current)schedule();
-   },room.state===ConnectionState.Connected?(document.visibilityState==='visible'?15000:5000):5000);
+   },room.state===ConnectionState.Connected?(document.visibilityState==='visible'?15000:12000):8000);
   };
-  const request=()=>{clearTimeout(debounce);debounce=setTimeout(()=>{refresh();},150);};
+  const request=()=>{clearTimeout(debounce);debounce=setTimeout(()=>{refresh();},150+Math.floor(Math.random()*600));};
   const event=(payload,participant,kind,topic)=>{if(serverActivityEvent(payload,participant,topic))request();};
   const focus=()=>{if(document.visibilityState==='visible')request();};
   room.on(RoomEvent.DataReceived,event).on(RoomEvent.ConnectionStateChanged,request);
