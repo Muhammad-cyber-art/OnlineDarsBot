@@ -3,11 +3,13 @@ import {VideoTrack,useTracks,useLocalParticipant,useRoomContext,useConnectionSta
 import {Track,ConnectionState} from 'livekit-client';
 import {canPublishSource,toggleCamera} from './mediaPolicy.js';
 import {mediaError} from './recording.js';
+import useTileFullscreen from './room/useTileFullscreen';
 import Icon from './ui/Icon';
 export default function CameraPanel({allowed,busy,run,onError}){
  const room=useRoomContext(),state=useConnectionState();
  const {localParticipant,isCameraEnabled}=useLocalParticipant();
  const cameras=useTracks([Track.Source.Camera]).filter(ref=>ref.publication.track&&!ref.publication.isMuted);
+ const {expandedId,setTileRef,toggle}=useTileFullscreen(cameras.map(ref=>ref.publication.trackSid));
  const [devices,setDevices]=useState([]),[device,setDevice]=useState('');
  const connected=state===ConnectionState.Connected,supported=Boolean(navigator.mediaDevices?.getUserMedia);
  const permitted=allowed&&canPublishSource(localParticipant,Track.Source.Camera);
@@ -37,10 +39,18 @@ export default function CameraPanel({allowed,busy,run,onError}){
   {isCameraEnabled&&devices.length>1&&<label>Kamera<select disabled={busy||!connected} value={device} onChange={event=>{
    const id=event.target.value;run(async()=>{await room.switchActiveDevice('videoinput',id);setDevice(id);});
   }}>{devices.map((item,index)=><option key={item.deviceId} value={item.deviceId}>{item.label||'Kamera '+(index+1)}</option>)}</select></label>}
-  <div className="camera-tiles">{cameras.map(ref=><article className="camera-tile" key={ref.publication.trackSid}>
-   <strong>{ref.participant.name||'Ishtirokchi'}{ref.participant.isLocal?' (siz)':''}</strong>
-   <VideoTrack trackRef={ref}/>
-  </article>)}</div>
+  <div className="camera-tiles">{cameras.map(ref=>{
+   const sid=ref.publication.trackSid,expanded=expandedId===sid;
+   return <article ref={setTileRef(sid)} className={'camera-tile'+(expanded?' tile-expanded':'')} key={sid}>
+    <div className="camera-tile-heading">
+     <strong>{ref.participant.name||'Ishtirokchi'}{ref.participant.isLocal?' (siz)':''}</strong>
+     <button type="button" className="secondary tile-fullscreen-btn" aria-pressed={expanded}
+      aria-label={expanded?'Kamerani kichraytirish':'Kamerani kattalashtirish'}
+      onClick={()=>toggle(sid)}><Icon name={expanded?'minimize':'maximize'} size={15}/><span>{expanded?'Kichraytirish':'Kattalashtirish'}</span></button>
+    </div>
+    <div className="tile-video-frame" onDoubleClick={()=>toggle(sid)}><VideoTrack trackRef={ref}/></div>
+   </article>;
+  })}</div>
   {!cameras.length&&<p>Kamera hozircha yoqilmagan.</p>}
  </section>;
 }

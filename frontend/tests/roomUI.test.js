@@ -24,9 +24,12 @@ await build({stdin:{contents:`
  import {QueuePanel,ChatPanel} from './src/room/InteractionDrawer.jsx';
  import HandNotificationStack from './src/room/HandNotificationStack.jsx';
  import Classroom from './src/Classroom.jsx';
+ import Icon from './src/ui/Icon.jsx';
+ import {nextExpandedId} from './src/room/useTileFullscreen.js';
  import {RoomContext} from '@livekit/components-react';
  import {Room} from 'livekit-client';
- const components={RoomHeader,ActiveSpeakerCard,ParticipantList,BottomNavigation,Classroom,ScreenShareButton,AppShell,ConfirmationModal,QueuePanel,ChatPanel,HandNotificationStack};
+ const components={RoomHeader,ActiveSpeakerCard,ParticipantList,BottomNavigation,Classroom,ScreenShareButton,AppShell,ConfirmationModal,QueuePanel,ChatPanel,HandNotificationStack,Icon};
+ export {nextExpandedId};
  export function render(name,props){
   const element=React.createElement(components[name],props);
   return renderToStaticMarkup(name==='Classroom'?React.createElement(RoomContext.Provider,{value:new Room()},element):element);
@@ -164,4 +167,20 @@ test('classroom reserves bottom padding above the fixed bottom navigation bar',a
   const css=await readFile(new URL(cssPath,import.meta.url),'utf8');
   assert.match(css,/\.classroom\s*\{[^}]*calc\(var\(--bottom-height\)\s*\+\s*env\(safe-area-inset-bottom\)/s);
  }
+});
+test('fullscreen controls and styles exist for both screen share and camera tiles',async()=>{
+ const {nextExpandedId}=await import(pathToFileURL(path.join(dir,'render.mjs')).href);
+ assert.equal(nextExpandedId('sid-1',['sid-1','sid-2']),'sid-1');
+ assert.equal(nextExpandedId('sid-1',['sid-2']),null);
+ assert.match(render('Icon',{name:'maximize'}),/<path d="M15 3h6v6/);
+ assert.match(render('Icon',{name:'minimize'}),/<path d="M4 14h6v6/);
+ for(const src of ['../src/ScreenStage.jsx','../src/CameraPanel.jsx']){
+  const code=await readFile(new URL(src,import.meta.url),'utf8');
+  assert.match(code,/tile-fullscreen-btn/);
+  assert.match(code,/tile-expanded/);
+  assert.match(code,/Kattalashtirish/);
+ }
+ const roomCss=await readFile(new URL('../src/styles/room.css',import.meta.url),'utf8');
+ assert.match(roomCss,/\.tile-expanded\s*\{[^}]*position:\s*fixed/s);
+ assert.match(roomCss,/\.screen-tile\.tile-expanded video,\s*\.camera-tile\.tile-expanded video/s);
 });

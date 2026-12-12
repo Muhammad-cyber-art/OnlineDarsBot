@@ -2,6 +2,8 @@ import React,{useLayoutEffect,useState} from 'react';
 import {AudioTrack,VideoTrack,useTracks} from '@livekit/components-react';
 import {Track} from 'livekit-client';
 import {chooseScreenAudio,playbackVolume} from './mediaPolicy.js';
+import useTileFullscreen from './room/useTileFullscreen';
+import Icon from './ui/Icon';
 
 function SelectedRoomAudio({selected}){
  const tracks=useTracks([Track.Source.Microphone,Track.Source.ScreenShareAudio,Track.Source.Unknown],{onlySubscribed:true,updateOnlyOn:[]})
@@ -14,6 +16,7 @@ export default function ScreenStage({children}){
  const screens=useTracks([Track.Source.ScreenShare]).filter(ref=>ref.publication.track);
  const audios=useTracks([Track.Source.ScreenShareAudio]).filter(ref=>ref.publication.track);
  const [preferred,setPreferred]=useState('auto');
+ const {expandedId,setTileRef,toggle}=useTileFullscreen(screens.map(ref=>ref.publication.trackSid));
  const selected=chooseScreenAudio(screens,audios,preferred);
  const selectedScreen=screens.find(ref=>ref.participant.identity===selected);
  return <section className="stage screen-stage">
@@ -23,12 +26,17 @@ export default function ScreenStage({children}){
    </div><button className="secondary" disabled={selected===null} onClick={()=>setPreferred(null)}>Ekran ovozini o‘chirish</button></div>
    <div className={'screen-tiles'+(screens.length>1?' multiple-screens':'')}>
     {screens.map(ref=>{
-     const identity=ref.participant.identity,hasAudio=audios.some(audio=>audio.participant.identity===identity&&!audio.publication.isMuted),chosen=selected===identity;
-     return <article className={'screen-tile'+(chosen?' screen-audio-selected':'')} key={ref.publication.trackSid}>
+     const sid=ref.publication.trackSid,identity=ref.participant.identity,hasAudio=audios.some(audio=>audio.participant.identity===identity&&!audio.publication.isMuted),chosen=selected===identity,expanded=expandedId===sid;
+     return <article ref={setTileRef(sid)} className={'screen-tile'+(chosen?' screen-audio-selected':'')+(expanded?' tile-expanded':'')} key={sid}>
       <div className="screen-tile-heading"><strong>{ref.participant.name||'Ishtirokchi'}{ref.participant.isLocal?' (siz)':''}</strong>
-       <button className={chosen?'':'secondary'} disabled={!hasAudio} aria-pressed={chosen}
-        onClick={()=>setPreferred(chosen?null:identity)}>{chosen?'Ovozi tanlangan':hasAudio?'Ovozini eshitish':'Ekran audiosi yo‘q'}</button></div>
-      <VideoTrack trackRef={ref}/>
+       <div className="screen-tile-actions">
+        <button type="button" className={chosen?'':'secondary'} disabled={!hasAudio} aria-pressed={chosen}
+         onClick={()=>setPreferred(chosen?null:identity)}>{chosen?'Ovozi tanlangan':hasAudio?'Ovozini eshitish':'Ekran audiosi yo‘q'}</button>
+        <button type="button" className="secondary tile-fullscreen-btn" aria-pressed={expanded}
+         aria-label={expanded?'Ekranni kichraytirish':'Ekranni kattalashtirish'}
+         onClick={()=>toggle(sid)}><Icon name={expanded?'minimize':'maximize'} size={15}/><span>{expanded?'Kichraytirish':'Kattalashtirish'}</span></button>
+       </div></div>
+      <div className="tile-video-frame" onDoubleClick={()=>toggle(sid)}><VideoTrack trackRef={ref}/></div>
      </article>;
     })}
    </div>
