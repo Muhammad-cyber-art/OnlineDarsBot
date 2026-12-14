@@ -11,7 +11,6 @@ from django.utils import timezone
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework.exceptions import PermissionDenied, ValidationError, APIException
-from rest_framework.parsers import MultiPartParser
 from .models import LessonRoom, RoomMembership
 from .permissions import membership, IsTeacher
 from .serializers import CreateRoomSerializer, InviteSerializer, JoinSerializer, ActionSerializer, BindSerializer
@@ -46,8 +45,8 @@ def active(room):
 
 class RoomsView(APIView):
     def get(self, request):
-        rooms = LessonRoom.objects.filter(memberships__user=request.user, memberships__kicked=False).only('id', 'title', 'ended_at').order_by('-created_at')[:100]
-        return Response([room_data(room) for room in rooms])
+        rooms = LessonRoom.objects.filter(memberships__user=request.user, memberships__kicked=False).only('id', 'title', 'ended_at', 'teacher_id').order_by('-created_at')[:100]
+        return Response([{**room_data(room), 'is_owner': room.teacher_id == request.user.pk} for room in rooms])
     def post(self, request):
         if not IsTeacher().has_permission(request, self):
             raise PermissionDenied('Only configured teachers create rooms')
@@ -67,6 +66,9 @@ class RoomView(APIView):
         return Response({**room_data(room), 'media':media_status(request,room), 'group_linked':bool(room.telegram_chat_id), 'require_group_membership':room.require_group_membership, 'group_membership_enforced':bool(groups.enforced_group(room)), 'telegram_chat_title':room.telegram_chat_title, 'selection':selections.latest(room.pk,request.user), 'invite':invites.current(room) if me.role in ('teacher','admin') else None, 'telegram_chat_id':room.telegram_chat_id if me.role in ('teacher','admin') else None, 'role': me.role, 'can_mic': me.can_mic, 'can_screen': me.can_screen, 'can_camera': livekit.camera_allowed(me), 'removed_members':[{'id':m.user_id,'telegram_id':m.user.telegram_id,'name':m.user.display_name,'role':m.role} for m in RoomMembership.objects.filter(room=room,kicked=True).select_related('user')] if me.role in ('teacher','admin') else [], 'members': [
             {'id': m.user_id, 'telegram_id': m.user.telegram_id, 'name': m.user.display_name, 'role': m.role, 'can_mic': m.can_mic, 'can_screen': m.can_screen, 'can_camera': livekit.camera_allowed(m)} for m in members
         ]})
+    def delete(self, request, room_id):
+        from .services.rooms import delete_room
+        return Response(delete_room(room_id, request.user))
 
 class InviteView(APIView):
     def get(self,request,room_id):
@@ -200,6 +202,3 @@ class BindView(APIView):
         data = validated(BindSerializer, request.data)
         result = bind_group(room.pk, request.user, data['chat_id'], require_group_membership=data['require_group_membership'])
         return Response({'ok': True, **result})
-
-# Kept as an import alias for existing API routes.
-from .deliveries import UploadView

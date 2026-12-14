@@ -1,19 +1,9 @@
 from aiogram import Bot
-from aiogram.types import FSInputFile
 from django.conf import settings
 async def _bot_id(bot):
     if getattr(bot, 'id', None):
         return bot.id
     return (await bot.get_me(request_timeout=15)).id
-
-
-async def deliver(path, chat_id, caption, filename, bot=None):
-    if bot is not None:
-        message = await bot.send_document(chat_id, FSInputFile(path, filename=filename), caption=caption[:1024], request_timeout=180)
-        return message.document.file_id
-    async with Bot(settings.BOT_TOKEN) as local_bot:
-        message = await local_bot.send_document(chat_id, FSInputFile(path, filename=filename), caption=caption[:1024], request_timeout=180)
-        return message.document.file_id
 async def verify_group(chat_id, telegram_id):
     async with Bot(settings.BOT_TOKEN) as bot:
         member = await bot.get_chat_member(chat_id, telegram_id)

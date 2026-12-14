@@ -30,6 +30,7 @@ SECRET = os.environ['BOT_INTERNAL_SECRET']
 storage = MemoryStorage() if os.getenv('LOCAL_DEV') == '1' else RedisStorage.from_url(os.getenv('BOT_REDIS_URL', 'redis://redis:6379/2'))
 dp = Dispatcher(storage=storage)
 http = httpx.AsyncClient(timeout=30)
+NO_ROOMS_TEXT = "Hozircha sizda darslar yo'q, darslarga yozilish uchun ro'yxatdan o'ting: @Jamshid_Ozodboyevich, tel: 99 775 10 13"
 
 class Select(StatesGroup):
     waiting = State()
@@ -100,7 +101,7 @@ async def show_id(message: Message):
 @dp.message(CommandStart(), F.chat.type == 'private')
 async def start(message: Message, state: FSMContext):
     await state.clear()
-    await register(message.from_user)
+    info = await register(message.from_user)
     arg = (message.text or '').split(maxsplit=1)
     if len(arg)>1 and arg[1].startswith('login_'):
         try:
@@ -142,8 +143,12 @@ async def start(message: Message, state: FSMContext):
             else:
                 await message.answer(str(error),reply_markup=group_gate_keyboard(error))
     else:
-        info = await register(message.from_user)
-        await message.answer('Darslar platformasi. /help - buyruqlar. Desktop havolasi shaxsiy va bir martalik.', reply_markup=open_keyboard(code=info['login_code']))
+        try:
+            user_rooms = await call(message.from_user, 'GET', '/rooms')
+        except ValueError:
+            user_rooms = None
+        intro = NO_ROOMS_TEXT if user_rooms == [] else 'Darslar platformasi. /help - buyruqlar. Desktop havolasi shaxsiy va bir martalik.'
+        await message.answer(intro, reply_markup=open_keyboard(code=info['login_code']))
 
 @dp.callback_query(F.data.startswith('browser_login:'))
 async def browser_login_confirmation(query):
@@ -211,7 +216,7 @@ async def selected_group(message: Message,state: FSMContext):
 
 @dp.message(Command('help'))
 async def help_message(message: Message):
-    await message.answer('/id - Telegram user ID\n/create Dars nomi\n/rooms\n/invite ROOM_ID\n/promote ROOM_ID TELEGRAM_ID\n/demote ROOM_ID TELEGRAM_ID\n/bind ROOM_ID (guruhda)\nGuruhga botni administrator qilib qo‘shing. /start - yangi desktop kirish havolasi.')
+    await message.answer('/id - Telegram user ID\n/create Dars nomi\n/rooms\n/delete ROOM_ID\n/invite ROOM_ID\n/promote ROOM_ID TELEGRAM_ID\n/demote ROOM_ID TELEGRAM_ID\n/bind ROOM_ID (guruhda)\nGuruhga botni administrator qilib qo‘shing. /start - yangi desktop kirish havolasi.')
 
 @dp.message(Join.key,F.chat.type=='private',F.text)
 async def key_input(message: Message,state: FSMContext):
@@ -263,7 +268,7 @@ async def rooms(message: Message):
         await message.answer(str(error))
         return
     if not data:
-        await message.answer('Hozircha xona yo‘q.')
+        await message.answer(NO_ROOMS_TEXT)
         return
     buttons = [
         [InlineKeyboardButton(text=room['title'][:48] + (' (tugagan)' if room['ended'] else ''), web_app=WebAppInfo(url=APP + '?room=' + room['id']))]
@@ -271,6 +276,24 @@ async def rooms(message: Message):
     ]
     note = f"\n\nOxirgi 20 ta xona ko‘rsatildi (jami: {len(data)})." if len(data) > 20 else ''
     await message.answer('Dars xonalaringiz:' + note, reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons))
+
+@dp.message(Command('delete'), F.chat.type == 'private')
+async def delete_room(message: Message):
+    parts = (message.text or '').split()
+    if len(parts) != 2:
+        await message.answer('Format: /delete ROOM_ID')
+        return
+    try:
+        room_id = parse_room_id(parts[1])
+    except ValueError:
+        await message.answer('Room ID noto‘g‘ri. Format: /delete ROOM_ID')
+        return
+    try:
+        await register(message.from_user)
+        await call(message.from_user, 'DELETE', f'/rooms/{room_id}')
+        await message.answer('Xona o‘chirildi.')
+    except ValueError as error:
+        await message.answer(str(error) or 'Xonani o‘chirib bo‘lmadi.')
 
 @dp.message(Command('invite'),F.chat.type=='private')
 async def invite(message: Message):

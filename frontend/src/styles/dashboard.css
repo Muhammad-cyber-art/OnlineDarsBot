@@ -144,11 +144,17 @@
   grid-template-columns: repeat(2,minmax(0,1fr));
   gap: 16px;
 }
+.room-card-item {
+  position: relative;
+  display: flex;
+  min-width: 0;
+}
 .room-card {
   display: flex;
   flex-direction: column;
   text-align: left;
   align-items: stretch;
+  width: 100%;
   border: 1px solid var(--border);
   border-radius: var(--radius);
   background: var(--card);
@@ -156,6 +162,26 @@
   color: var(--text);
   font-weight: 400;
   min-width: 0;
+}
+.room-card-item.has-delete .room-card-top {
+  padding-right: 44px;
+}
+.room-delete-btn {
+  position: absolute;
+  top: 19px;
+  right: 14px;
+  min-width: 36px;
+  min-height: 36px;
+  padding: 6px;
+  border-radius: 9px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #D28A96;
+}
+.room-delete-btn:hover:not(:disabled) {
+  background: #381F29;
+  border-color: #6B3646;
+  color: #FFBBC5;
 }
 .room-card:hover:not(:disabled) {
   border-color: #47766F;

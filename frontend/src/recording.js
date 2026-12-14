@@ -1,14 +1,14 @@
-import {RoomEvent} from 'livekit-client';
+import {RoomEvent,Track} from 'livekit-client';
 import {RECORDING_PART_BYTES} from './recordingParts.js';
 import {recordAudioAllowed} from './mediaPolicy.js';
+import {createRoomCompositor} from './recordingCompositor.js';
 import {createRecordingStore} from './recordingStorage.js';
 export {recordingMetadata,segments,segmentMetadata,getSegment,removeSegment,downloadRecording} from './recordingStorage.js';
 
 export function recordingSupport(scope=globalThis){
- if(!scope.isSecureContext)return 'Ekran yozish uchun HTTPS yoki localhost kerak.';
- if(!scope.navigator?.mediaDevices?.getDisplayMedia)return 'Ekran ulashish uchun desktop Chrome yoki Edge brauzerida oching.';
- if(!scope.MediaRecorder||!scope.AudioContext)return 'Bu brauzer lokal yozuvni qo‘llamaydi. Desktop Chrome yoki Edge’dan foydalaning.';
- if(!['video/webm;codecs=vp8,opus','video/webm'].some(type=>scope.MediaRecorder.isTypeSupported(type)))return 'Brauzer WebM yozuv formatini qo‘llamaydi.';
+ if(!scope.isSecureContext)return 'Yozuv uchun HTTPS yoki localhost kerak.';
+ if(!scope.MediaRecorder||!scope.AudioContext)return 'Bu brauzer lokal yozuvni qo‘llamaydi. Chrome yoki Edge’dan foydalaning.';
+ if(!['video/webm;codecs=vp8,opus','video/webm','audio/webm;codecs=opus','audio/webm'].some(type=>scope.MediaRecorder.isTypeSupported(type)))return 'Brauzer WebM yozuv formatini qo‘llamaydi.';
  return '';
 }
 export function mediaError(error){
@@ -24,40 +24,101 @@ export class LocalRecorder{
  constructor(room,roomId,notify=()=>{},onError=()=>{},dependencies={}){
   this.room=room;this.roomId=roomId;this.notify=notify;this.onError=onError;this.inputs=new Map();
   this.env=dependencies.env||globalThis;this.storeFactory=dependencies.storeFactory||createRecordingStore;
+  this.compositorFactory=dependencies.compositorFactory;
   this.maxPendingBytes=dependencies.maxPendingBytes??32*1024*1024;
   this.maxPartBytes=dependencies.maxPartBytes??RECORDING_PART_BYTES;
   if(!Number.isSafeInteger(this.maxPartBytes)||this.maxPartBytes<=0)throw new Error('Invalid recording part limit');
-  this.pendingBytes=0;this.writeChain=Promise.resolve();this.parts=[];
+  this.pendingBytes=0;this.writeChain=Promise.resolve();this.parts=[];this.extraAudio=new Map();
  }
- async start(screenTrack){
+ hasLocalScreenAudio(){
+  const publications=this.room.localParticipant?.audioTrackPublications?.values()||[];
+  for(const publication of publications){
+   const track=publication.track;
+   if(track&&!publication.isMuted&&(publication.source??track.source)===Track.Source.ScreenShareAudio&&track.mediaStreamTrack?.readyState==='live'){
+    return true;
+   }
+  }
+  return false;
+ }
+ syncAudio(){
+  if(!this.context||!this.destination)return;
+  const localScreen=this.hasLocalScreenAudio();
+  const desired=new Map();
+  const participants=[this.room.localParticipant,...(this.room.remoteParticipants?.values()||[])].filter(Boolean);
+  for(const participant of participants){
+   const isLocal=participant===this.room.localParticipant;
+   for(const publication of participant.audioTrackPublications?.values()||[]){
+    const track=publication.track,media=track?.mediaStreamTrack;
+    if(!media||media.kind!=='audio'||media.readyState!=='live'||publication.isMuted)continue;
+    if(!recordAudioAllowed(track,isLocal,localScreen))continue;
+    desired.set(media.id,media);
+   }
+  }
+  for(const [id,entry] of this.extraAudio){
+   const media=entry.track?.mediaStreamTrack;
+   if(!media||media.kind!=='audio'||media.readyState!=='live'||entry.publication?.isMuted){if(media?.readyState!=='live')this.extraAudio.delete(id);continue;}
+   if(recordAudioAllowed(entry.track,false,localScreen))desired.set(id,media);
+  }
+  for(const [id,source] of this.inputs){
+   if(!desired.has(id)){source.disconnect();this.inputs.delete(id);}
+  }
+  for(const [id,media] of desired){
+   if(this.inputs.has(id))continue;
+   try{
+    const source=this.context.createMediaStreamSource(new this.env.MediaStream([media]));
+    source.connect(this.destination);
+    this.inputs.set(id,source);
+   }catch(error){this.fail(error);}
+  }
+ }
+ async start(screenTrack=null){
   const message=recordingSupport(this.env);if(message)throw new Error(message);
   if(this.started)throw new Error('Yozuv allaqachon boshlangan.');
-  if(screenTrack?.readyState!=='live')throw new Error('Ekran ulashish allaqachon to‘xtagan.');
+  if(screenTrack&&screenTrack.readyState!=='live')throw new Error('Ekran ulashish allaqachon to‘xtagan.');
   this.started=true;this.created=Date.now();this.sessionId=crypto.randomUUID();
   this.done=new Promise(resolve=>{this.resolveDone=resolve;});
-  this.mime=['video/webm;codecs=vp8,opus','video/webm'].find(type=>this.env.MediaRecorder.isTypeSupported(type));
+  const canComposite=!screenTrack&&(typeof this.compositorFactory==='function'||typeof this.env.document?.createElement==='function');
+  const videoEnabled=Boolean(screenTrack||canComposite);
+  const candidates=videoEnabled?['video/webm;codecs=vp8,opus','video/webm']:['audio/webm;codecs=opus','audio/webm','video/webm;codecs=vp8,opus','video/webm'];
+  this.mime=candidates.find(type=>this.env.MediaRecorder.isTypeSupported(type));
+  if(!this.mime)throw new Error('Brauzer WebM yozuv formatini qo‘llamaydi.');
   try{
    const first=await this.preparePart();
    this.context=new this.env.AudioContext();await this.context.resume();
    this.destination=this.context.createMediaStreamDestination();
-   this.stream=new this.env.MediaStream([screenTrack,...this.destination.stream.getAudioTracks()]);this.screen=screenTrack;
-   this.add=(track,isLocal=false)=>{
+   if(canComposite){
+    this.compositor=this.compositorFactory?this.compositorFactory(this.room,this.env):createRoomCompositor(this.room,this.env);
+   }
+   const videoTrack=screenTrack||this.compositor?.track||null;
+   this.stream=new this.env.MediaStream([...(videoTrack?[videoTrack]:[]),...this.destination.stream.getAudioTracks()]);
+   this.screen=screenTrack;
+   this.syncTracks=()=>{this.syncAudio();this.compositor?.sync();};
+   this.onRemoteSubscribed=(track,publication)=>{
     const media=track?.mediaStreamTrack;
-    if(!media||media.kind!=='audio'||media.readyState!=='live'||this.inputs.has(media.id)||!recordAudioAllowed(track,isLocal))return;
-    try{const source=this.context.createMediaStreamSource(new this.env.MediaStream([media]));source.connect(this.destination);this.inputs.set(media.id,source);}
-    catch(error){this.fail(error);}
+    if(media?.kind==='audio'&&media.readyState==='live')this.extraAudio.set(media.id,{track,publication});
+    this.syncTracks();
    };
-   this.drop=track=>{const id=track?.mediaStreamTrack?.id;this.inputs.get(id)?.disconnect();this.inputs.delete(id);};
-   this.remoteAdd=track=>this.add(track,false);
-   this.localAdd=publication=>this.add(publication.track,true);this.localDrop=publication=>this.drop(publication.track);
-   this.handlers=[[RoomEvent.TrackSubscribed,this.remoteAdd],[RoomEvent.TrackUnsubscribed,this.drop],
-    [RoomEvent.LocalTrackPublished,this.localAdd],[RoomEvent.LocalTrackUnpublished,this.localDrop]];
+   this.onRemoteUnsubscribed=track=>{
+    const id=track?.mediaStreamTrack?.id;
+    if(id)this.extraAudio.delete(id);
+    this.syncTracks();
+   };
+   this.handlers=[
+    [RoomEvent.TrackSubscribed,this.onRemoteSubscribed],
+    [RoomEvent.TrackUnsubscribed,this.onRemoteUnsubscribed],
+    [RoomEvent.LocalTrackPublished,this.syncTracks],
+    [RoomEvent.LocalTrackUnpublished,this.syncTracks],
+    [RoomEvent.TrackMuted,this.syncTracks],
+    [RoomEvent.TrackUnmuted,this.syncTracks],
+    [RoomEvent.ParticipantDisconnected,this.syncTracks],
+   ];
    for(const [event,handler] of this.handlers)this.room.on(event,handler);
-   for(const participant of [this.room.localParticipant,...this.room.remoteParticipants.values()])
-    for(const publication of participant.audioTrackPublications.values())if(publication.track)this.add(publication.track,participant===this.room.localParticipant);
+   this.syncTracks();
    if(this.failure)throw this.failure;
-   if(screenTrack.readyState!=='live')throw new Error('Ekran ulashish allaqachon to‘xtagan.');
-   this.screenEnded=()=>{this.stop();};screenTrack.addEventListener('ended',this.screenEnded,{once:true});
+   if(screenTrack){
+    if(screenTrack.readyState!=='live')throw new Error('Ekran ulashish allaqachon to‘xtagan.');
+    this.screenEnded=()=>{this.stop();};screenTrack.addEventListener('ended',this.screenEnded,{once:true});
+   }
    this.running=true;this.launch(first);
   }catch(error){
    this.failure??=error;this.startFailed=true;this.requestStop();await this.done;throw error;
@@ -71,7 +132,9 @@ export class LocalRecorder{
   part.done=new Promise(resolve=>{part.resolve=resolve;});this.parts.push(part);return part;
  }
  launch(part){
-  const recorder=new this.env.MediaRecorder(this.stream,{mimeType:this.mime,videoBitsPerSecond:900000,audioBitsPerSecond:64000});
+  const options={mimeType:this.mime,audioBitsPerSecond:64000};
+  if(this.stream.getTracks().some(track=>track.kind==='video'))options.videoBitsPerSecond=900000;
+  const recorder=new this.env.MediaRecorder(this.stream,options);
   part.recorder=recorder;part.startAt=Date.now();this.current=part;this.recorder=recorder;this.sink=part.sink;
   recorder.ondataavailable=({data})=>this.enqueue(data,part);
   recorder.onerror=event=>{part.failed=true;this.fail(new Error(event.error?.message||'Video yozishda xato yuz berdi.'));};
@@ -155,6 +218,8 @@ export class LocalRecorder{
   this.cleaning=(async()=>{
    for(const [event,handler] of this.handlers||[])this.room.off(event,handler);
    this.screen?.removeEventListener('ended',this.screenEnded);
+   try{this.compositor?.stop();}catch{}
+   this.extraAudio.clear();
    this.inputs.forEach(input=>input.disconnect());this.inputs.clear();
    this.destination?.stream.getTracks().forEach(track=>track.stop());
    if(this.context&&this.context.state!=='closed')await this.context.close();

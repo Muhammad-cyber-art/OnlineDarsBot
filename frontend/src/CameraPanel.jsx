@@ -35,7 +35,7 @@ export default function CameraPanel({allowed,busy,run,onError}){
    {(allowed||isCameraEnabled)&&<button title={!connected?"Avval jonli darsga ulaning":""} disabled={busy||!connected||(!permitted&&!isCameraEnabled)||(!supported&&!isCameraEnabled)}
     onClick={()=>run(async()=>{try{await toggleCamera(localParticipant);}catch(error){throw new Error(mediaError(error));}})}><Icon name="camera" size={17}/>{isCameraEnabled?'Kamerani o‘chirish':'Kamerani yoqish'}</button>}</div>
   {allowed&&!supported&&<p>Kamera uchun HTTPS manzilda Chrome yoki Edge orqali oching.</p>}
-  {allowed&&<p className="selection-hint">Kamera mikrofonni avtomatik yoqmaydi. Jonli kamera hozircha lokal ekran yozuviga qo‘shilmaydi.</p>}
+  {allowed&&<p className="selection-hint">Kamera mikrofonni avtomatik yoqmaydi. Yozuv qo‘lda yoqilganda kamera, ekran va ovoz birga yozib olinadi.</p>}
   {isCameraEnabled&&devices.length>1&&<label>Kamera<select disabled={busy||!connected} value={device} onChange={event=>{
    const id=event.target.value;run(async()=>{await room.switchActiveDevice('videoinput',id);setDevice(id);});
   }}>{devices.map((item,index)=><option key={item.deviceId} value={item.deviceId}>{item.label||'Kamera '+(index+1)}</option>)}</select></label>}

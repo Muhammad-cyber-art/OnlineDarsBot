@@ -1,11 +1,10 @@
 from django.urls import path, re_path
 from users.views import AuthView, BotIdentityView, DesktopLoginView, MeView
-from classrooms.views import RoomsView, RoomView, InviteView, JoinView, MemberView, MuteAllView, TokenView, UploadView, EndView, BindView, RevokeInviteView, ReopenView
+from classrooms.views import RoomsView, RoomView, InviteView, JoinView, MemberView, MuteAllView, TokenView, EndView, BindView, RevokeInviteView, ReopenView
 from classrooms.groups_views import BotGroupSyncView, GroupsView, GroupSyncView, GroupBindView, GroupUnbindView, GroupSendInviteView, GroupLeaveView
 from classrooms.webhooks import LiveKitWebhook
 from classrooms.admin_roles import AdminRoleView
 from classrooms.selections import SelectionView, SelectionBridgeView
-from classrooms.deliveries import DeliveryListView, DeliveryRetryView
 from users.browser_login import BrowserLoginStartView, BrowserLoginCompleteView, BrowserLoginBridgeView
 from classrooms.activity import ActivityView, HandView, QueueView, ChatView, ReadChatView
 urlpatterns = [
@@ -17,8 +16,6 @@ urlpatterns = [
     path('api/auth/browser',BrowserLoginStartView.as_view()),
     path('api/auth/browser/complete',BrowserLoginCompleteView.as_view()),
     path('api/internal/browser-login/<slug:login_id>',BrowserLoginBridgeView.as_view()),
-    path("api/rooms/<uuid:room_id>/deliveries", DeliveryListView.as_view()),
-    path("api/rooms/<uuid:room_id>/deliveries/<uuid:delivery_id>/retry", DeliveryRetryView.as_view()),
     path("api/rooms/<uuid:room_id>/invite/revoke", RevokeInviteView.as_view()),
     path("api/rooms/<uuid:room_id>/selection", SelectionView.as_view()),
     path("api/rooms/<uuid:room_id>/selection/<str:token>", SelectionView.as_view()),
@@ -41,7 +38,6 @@ urlpatterns = [
     path('api/rooms/<uuid:room_id>/token', TokenView.as_view()),
     path('api/rooms/<uuid:room_id>/members/<int:user_id>', MemberView.as_view()),
     path('api/rooms/<uuid:room_id>/mute-all', MuteAllView.as_view()),
-    path('api/rooms/<uuid:room_id>/upload', UploadView.as_view()),
     path('api/rooms/<uuid:room_id>/end', EndView.as_view()),
     path('api/rooms/<uuid:room_id>/reopen', ReopenView.as_view()),
     path('api/rooms/<uuid:room_id>/bind', BindView.as_view()),

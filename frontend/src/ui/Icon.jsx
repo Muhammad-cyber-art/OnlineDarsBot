@@ -42,7 +42,8 @@ const paths={
  more:'M5 12h.01 M12 12h.01 M19 12h.01',
  sparkle:'m12 3 2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5z',
  maximize:'M15 3h6v6 M9 21H3v-6 M21 3l-7 7 M3 21l7-7',
- minimize:'M4 14h6v6 M20 10h-6V4 M14 10l7-7 M3 21l7-7'
+ minimize:'M4 14h6v6 M20 10h-6V4 M14 10l7-7 M3 21l7-7',
+ trash:'M3 6h18 M8 6V4h8v2 M19 6l-1 14H6L5 6 M10 11v6 M14 11v6'
 };
 export default function Icon({name,size=20,className='',...props}){
  return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className={'icon '+className} {...props}><path d={paths[name]||paths.info}/></svg>;

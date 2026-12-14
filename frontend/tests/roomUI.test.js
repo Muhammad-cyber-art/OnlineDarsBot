@@ -94,9 +94,9 @@ test('recordings requested from the sidebar open the room library without leavin
  const html=render('Classroom',{initial:{id:'test-room',title:'Frontend lesson',role:'teacher',members:[{id:1,name:'Teacher',role:'teacher'}],removed_members:[],media:{available:false},ended:false},user:{id:1},navigationRequest:{section:'materials'},busy:false,run:()=>{},setError:()=>{},notice:()=>{}});
  assert.match(html,/id="tab-materials"[^>]*aria-selected="true"/);
  assert.match(html,/id="panel-materials"[^>]*class="materials-panel"/);
- assert.match(html,/Fayl va yozuvlarni ulashish/);
  assert.match(html,/Dars ekrani/);
  assert.match(html,/Lokal yozuvlar/);
+ assert.doesNotMatch(html,/Telegram’ga yuborish/);
 });
 
 const interaction={version:1,queue:[{user_id:2,name:'Aziza',raised_at:'2026-12-05T10:00:00Z'}],floor:null,my_position:1,can_manage:false,can_raise:true,unread_count:4,latest_id:1,last_read_id:0,ended:false};
@@ -183,4 +183,14 @@ test('fullscreen controls and styles exist for both screen share and camera tile
  const roomCss=await readFile(new URL('../src/styles/room.css',import.meta.url),'utf8');
  assert.match(roomCss,/\.tile-expanded\s*\{[^}]*position:\s*fixed/s);
  assert.match(roomCss,/\.screen-tile\.tile-expanded video,\s*\.camera-tile\.tile-expanded video/s);
+});
+
+test('recording is always manual and available without active screen sharing',async()=>{
+ const classroomCode=await readFile(new URL('../src/Classroom.jsx',import.meta.url),'utf8');
+ const shareFn=classroomCode.match(/async function share\(\)\{[\s\S]*?\n \}/)?.[0]||'';
+ assert.ok(shareFn.length>0);
+ assert.doesNotMatch(shareFn,/startRecording/);
+ assert.doesNotMatch(shareFn,/stopRecording/);
+ assert.doesNotMatch(classroomCode,/isScreenShareEnabled&&<div className="recording-controls">/);
+ assert.match(classroomCode,/\{managed&&!detail\.ended&&\(connected\|\|recording\)&&<div className="recording-controls">/);
 });

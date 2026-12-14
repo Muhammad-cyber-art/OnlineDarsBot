@@ -145,3 +145,29 @@ class EasyJoinHandlerTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(bot,'call',new_callable=AsyncMock,side_effect=fake_call):
             await bot.joined(message,{'payload':PAYLOAD})
         self.assertEqual(events,['/internal/identity','/join'])
+
+    async def test_empty_rooms_and_new_user_start_show_registration_contact(self):
+        state=SimpleNamespace(clear=AsyncMock(),set_state=AsyncMock(),update_data=AsyncMock())
+        start_msg=self.message('/start')
+        with patch.object(bot,'register',new_callable=AsyncMock,return_value={'login_code':'code-1'}),patch.object(bot,'call',new_callable=AsyncMock,return_value=[]):
+            await bot.start(start_msg,state)
+        self.assertEqual(start_msg.answer.call_args.args[0],bot.NO_ROOMS_TEXT)
+
+        rooms_msg=self.message('/rooms')
+        with patch.object(bot,'register',new_callable=AsyncMock),patch.object(bot,'call',new_callable=AsyncMock,return_value=[]):
+            await bot.rooms(rooms_msg)
+        self.assertEqual(rooms_msg.answer.call_args.args[0],bot.NO_ROOMS_TEXT)
+
+    async def test_delete_room_command_validates_uuid_and_calls_backend(self):
+        bad_msg=self.message('/delete ../bad')
+        with patch.object(bot,'register',new_callable=AsyncMock) as register,patch.object(bot,'call',new_callable=AsyncMock) as call:
+            await bot.delete_room(bad_msg)
+            register.assert_not_called()
+            call.assert_not_called()
+
+        room_id='11111111-1111-1111-1111-111111111111'
+        ok_msg=self.message('/delete '+room_id)
+        with patch.object(bot,'register',new_callable=AsyncMock),patch.object(bot,'call',new_callable=AsyncMock,return_value={'ok':True}) as call:
+            await bot.delete_room(ok_msg)
+            call.assert_awaited_once_with(ok_msg.from_user,'DELETE',f'/rooms/{room_id}')
+        self.assertEqual(ok_msg.answer.call_args.args[0],'Xona o‘chirildi.')

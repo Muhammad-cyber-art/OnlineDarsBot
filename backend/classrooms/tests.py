@@ -10,7 +10,6 @@ from django.contrib.auth.hashers import make_password
 from django.core.cache import cache
 from django.test import TestCase, override_settings
 from django.utils import timezone
-from django.core.files.uploadedfile import SimpleUploadedFile
 from rest_framework.test import APIClient
 from urllib.parse import urlencode
 from .models import LessonRoom, RoomMembership, RoomInvite
@@ -84,23 +83,6 @@ class SecurityTests(TestCase):
         code=response.data['login_code']
         self.assertEqual(self.client.post('/api/auth/desktop',{'code':code}).status_code,200)
         self.assertEqual(self.client.post('/api/auth/desktop',{'code':code}).status_code,400)
-    @patch('classrooms.services.telegram.deliver', new_callable=AsyncMock, return_value='telegram-file')
-    def test_upload_restricted_and_temporary_file_removed(self, deliver):
-        self.as_user(self.student)
-        self.assertEqual(self.client.post(self.base+'/upload',{'file':SimpleUploadedFile('a.txt',b'hello')},format='multipart').status_code,403)
-        self.as_user(self.teacher)
-        r=self.client.post(self.base+'/upload',{'file':SimpleUploadedFile('a.txt',b'hello')},format='multipart')
-        self.assertEqual(r.status_code,200)
-        from pathlib import Path
-        self.assertFalse(Path(deliver.call_args.args[0]).exists())
-    @patch('classrooms.services.telegram.deliver', new_callable=AsyncMock, side_effect=RuntimeError('network'))
-    def test_failed_delivery_also_cleans_temporary_file(self, deliver):
-        self.as_user(self.teacher)
-        r=self.client.post(self.base+'/upload',{'file':SimpleUploadedFile('a.txt',b'hello')},format='multipart')
-        self.assertEqual(r.status_code,502)
-        from pathlib import Path
-        self.assertFalse(Path(deliver.call_args.args[0]).exists())
-        self.assertFalse(cache.get('upload-slot'))
 
     @patch('classrooms.services.roles.sync_member', new_callable=AsyncMock)
     def test_teacher_assigns_registered_nonmember_admin(self, sync):
@@ -114,15 +96,6 @@ class SecurityTests(TestCase):
         self.as_user(self.teacher)
         self.assertEqual(self.client.post(path, {'telegram_id':50,'enabled':False}).status_code,200)
         self.assertEqual(RoomMembership.objects.get(room=self.room,user=user).role,'student')
-
-    @patch('classrooms.services.telegram.deliver', new_callable=AsyncMock)
-    def test_local_demo_account_cannot_send_real_telegram_messages(self, deliver):
-        self.teacher.telegram_id = -900000001
-        self.teacher.save(update_fields=['telegram_id'])
-        self.as_user(self.teacher)
-        response = self.client.post(self.base + '/upload', {'file':SimpleUploadedFile('demo.txt',b'demo')}, format='multipart')
-        self.assertEqual(response.status_code,400)
-        deliver.assert_not_called()
 
     @override_settings(LOCAL_DEMO_ENABLED=False)
     def test_old_demo_session_is_rejected_in_tunnel_mode(self):

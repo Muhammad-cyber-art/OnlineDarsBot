@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {EventEmitter} from 'node:events';
-import {RoomEvent} from 'livekit-client';
+import {RoomEvent,Track} from 'livekit-client';
 import {LocalRecorder,recordingSupport,mediaError} from '../src/recording.js';
+import {createRoomCompositor} from '../src/recordingCompositor.js';
 function fixture({failWrite=false,failFinish=false,failStart=false,maxPendingBytes,maxPartBytes}={}){
  const audio=id=>({id,kind:'audio',readyState:'live',stop(){this.stopped=true;}});
  const mic=audio('mic'),remote=audio('remote'),system=audio('system'),output=audio('output'),otherSystem=audio('other-screen');
@@ -172,4 +173,97 @@ test('repeated rotation numbers parts monotonically within one lesson session',a
  assert.deepEqual(f.saved.map(row=>row.part).sort((a,b)=>a-b),[1,2,3,4]);
  assert.equal(new Set(f.saved.map(row=>row.sessionId)).size,1);assert.equal(f.errors.length,0);
  assert.equal(f.Recorder.instances.length,4);
+});
+
+test('audio-only room recording works without getDisplayMedia and includes remote screen audio when local has none',async()=>{
+ const f=fixture();
+ const audioEnv={
+  ...f.env,
+  navigator:{},
+  MediaRecorder:class extends f.Recorder{static isTypeSupported(type){return type==='audio/webm;codecs=opus';}},
+ };
+ assert.equal(recordingSupport(audioEnv),'');
+ f.room.localParticipant.audioTrackPublications.delete('system');
+ const capture=new LocalRecorder(f.room,'room-id',()=>{},err=>f.errors.push(err),{env:audioEnv,storeFactory:f.storeFactory});
+ await capture.start();
+ const recordedIds=()=>f.Context.instance.sources.map(s=>s.stream.getAudioTracks()[0].id);
+ assert.deepEqual(recordedIds(),['mic','remote','other-screen']);
+ assert.equal(f.Recorder.instances[0].stream.getTracks().length,1);
+ assert.equal(f.Recorder.instances[0].stream.getTracks()[0],f.output);
+ f.Recorder.instances[0].emit(new Blob(['audio-data']));
+ await capture.stop();
+ assert.equal(f.saved.length,1);
+ assert.equal(f.saved[0].blob.type,'audio/webm;codecs=opus');
+ assert.equal(f.errors.length,0);
+});
+
+test('room recording composites screen, camera and audio together and stops only manually',async()=>{
+ const f=fixture();
+ const videoTrack={id:'comp-video',kind:'video',readyState:'live',stop(){this.stopped=true;}};
+ let syncs=0,stopped=0;
+ const capture=new LocalRecorder(f.room,'room-id',()=>{},err=>f.errors.push(err),{
+  env:f.env,
+  storeFactory:f.storeFactory,
+  compositorFactory:()=>({track:videoTrack,sync(){syncs++;},stop(){stopped++;}}),
+ });
+ await capture.start();
+ assert.equal(f.Recorder.instances[0].stream.getTracks()[0],videoTrack);
+ assert.equal(f.Recorder.instances[0].stream.getTracks()[1],f.output);
+ const beforeSync=syncs;
+ f.room.emit(RoomEvent.LocalTrackPublished,{track:{source:Track.Source.Camera,mediaStreamTrack:{id:'cam1',kind:'video',readyState:'live'}}});
+ f.room.emit(RoomEvent.TrackMuted,{});
+ f.room.emit(RoomEvent.TrackUnmuted,{});
+ assert.equal(syncs,beforeSync+3);
+ f.screen.readyState='ended';f.screen.dispatchEvent(new Event('ended'));
+ assert.equal(capture.running,true);
+ f.Recorder.instances[0].emit(new Blob(['all-3-streams']));
+ await capture.stop();
+ assert.equal(stopped,1);
+ assert.equal(f.saved.length,1);
+ assert.equal(await f.saved[0].blob.text(),'all-3-streamstail');
+});
+
+test('compositor tracks active screens, cameras and audio-only state cleanly',()=>{
+ const f=fixture();
+ const camTrack={id:'cam-1',kind:'video',readyState:'live'};
+ const scrTrack={id:'scr-1',kind:'video',readyState:'live'};
+ f.room.localParticipant.name='Teacher';
+ f.room.localParticipant.isLocal=true;
+ f.room.localParticipant.videoTrackPublications=new Map([
+  ['cam',{source:Track.Source.Camera,isMuted:false,track:{source:Track.Source.Camera,mediaStreamTrack:camTrack}}],
+  ['scr',{source:Track.Source.ScreenShare,isMuted:false,track:{source:Track.Source.ScreenShare,mediaStreamTrack:scrTrack}}],
+ ]);
+ const ctxOps=[];
+ const compTrack={id:'canvas-track',kind:'video',stop(){this.stopped=true;}};
+ const createdVideos=[];
+ const makeEl=tag=>{
+  if(tag==='canvas')return {
+   width:0,height:0,
+   getContext:()=>({fillStyle:'',strokeStyle:'',lineWidth:0,font:'',textAlign:'',fillRect(){ctxOps.push('fillRect');},strokeRect(){},fillText(){ctxOps.push('fillText');},drawImage(){},measureText:()=>({width:40}),save(){},restore(){}}),
+   captureStream:()=>new f.env.MediaStream([compTrack]),
+  };
+  const el={tag,style:{},muted:false,playsInline:false,autoplay:false,srcObject:null,children:[],setAttribute(){},appendChild(c){this.children.push(c);},remove(){this.removed=true;},play:async()=>{}};
+  if(tag==='video')createdVideos.push(el);
+  return el;
+ };
+ const intervals=[];
+ const mockEnv={
+  ...f.env,
+  document:{createElement:makeEl,body:{appendChild(){}}},
+  setInterval:(fn,ms)=>{const id={fn,ms};intervals.push(id);return id;},
+  clearInterval:id=>{id.cleared=true;},
+ };
+ const compositor=createRoomCompositor(f.room,mockEnv);
+ assert.deepEqual(compositor.counts,{screens:1,cameras:1});
+ assert.equal(createdVideos.length,2);
+ f.room.localParticipant.videoTrackPublications.clear();
+ compositor.sync();
+ assert.deepEqual(compositor.counts,{screens:0,cameras:0});
+ assert.equal(createdVideos.every(v=>v.removed&&v.srcObject===null),true);
+ ctxOps.length=0;
+ intervals[0].fn();
+ assert.ok(ctxOps.includes('fillText'));
+ compositor.stop();
+ assert.equal(intervals[0].cleared,true);
+ assert.equal(compTrack.stopped,true);
 });

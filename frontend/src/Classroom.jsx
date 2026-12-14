@@ -3,14 +3,12 @@ import {useRoomContext,useLocalParticipant,useConnectionState} from '@livekit/co
 import {Track,RoomEvent,ConnectionState} from 'livekit-client';
 import {api} from './api';
 import RecordingLibrary from './FileSharing';
-import {recordingFileName} from './recordingParts';
 import ScreenStage from './ScreenStage';
 import CameraPanel from './CameraPanel';
 import {canPublishSource,publishScreen,toggleMicrophone} from './mediaPolicy';
 import RoomLifecycle from './RoomLifecycle';
 import MediaDiagnostics from './MediaDiagnostics.jsx';
-import {LocalRecorder,segmentMetadata,getSegment,removeSegment,recordingSupport,mediaError} from './recording';
-import {recordingDeliveryProblem,MAX_FILE_BYTES} from './uploadPolicy';
+import {LocalRecorder,recordingSupport,mediaError} from './recording';
 import {MemberPanel,RoomSettings} from './RoomManagement';
 import Icon from './ui/Icon';
 import {ConfirmationModal} from './ui/Feedback';
@@ -25,7 +23,7 @@ import {createHandTracker,notificationPermission,requestNotificationPermission,s
 export default function Classroom({initial,user,busy,run,leave,error,setError,notice,onConnect,navigationRequest,onSectionChange,roomSyncVersion=0,onRegisterBack}){
  const room=useRoomContext(),connectionState=useConnectionState();
  const {localParticipant,isMicrophoneEnabled,isScreenShareEnabled}=useLocalParticipant();
- const [detail,setDetail]=useState(initial),[recording,setRecording]=useState(false),[version,setVersion]=useState(0),[deliveryTarget,setDeliveryTarget]=useState('self');
+ const [detail,setDetail]=useState(initial),[recording,setRecording]=useState(false),[version,setVersion]=useState(0);
  const [mediaCleanupPending,setMediaCleanupPending]=useState(false);
  const [tab,setActiveTab]=useState(()=>navigationRequest?.section||'live'),[confirm,setConfirm]=useState(null);
  const [visited,setVisited]=useState(()=>({live:true,[navigationRequest?.section||'live']:true}));
@@ -92,11 +90,6 @@ export default function Classroom({initial,user,busy,run,leave,error,setError,no
  }
  useEffect(()=>{if(roomSyncVersion>0)reload().catch(()=>{});},[roomSyncVersion,id]);
  useEffect(()=>{
-  if(deliveryTarget==='self'||deliveryTarget==='all')return;
-  if(deliveryTarget==='group'){if(!detail.group_linked)setDeliveryTarget('self');return;}
-  if(!detail.members.some(member=>String(member.id)===String(deliveryTarget)&&member.telegram_id>0))setDeliveryTarget('self');
- },[deliveryTarget,detail.group_linked,detail.members]);
- useEffect(()=>{
   let timer,disposed=false;
   const refreshAfterEvent=()=>{clearTimeout(timer);timer=setTimeout(()=>{if(!disposed)reload().catch(problem=>setError(problem.message));},200);};
   const disconnected=()=>{recorder.current?.stop().catch(problem=>setError(problem.message));setRecording(false);refreshAfterEvent();};
@@ -110,44 +103,17 @@ export default function Classroom({initial,user,busy,run,leave,error,setError,no
  async function stopRecording(){
   await recorder.current?.stop();recorder.current=null;setRecording(false);setVersion(value=>value+1);
  }
- async function sendRecordings(){
-  let failed=0,large=0,unfinished=0,sent=0;
-  for(const metadata of await segmentMetadata(id)){
-   if(recordingDeliveryProblem(metadata)){if(metadata.size>MAX_FILE_BYTES)large++;else unfinished++;continue;}
-   try{
-    const item=await getSegment(metadata.id);
-    if(!item){failed++;continue;}
-    if(item.blob.size>MAX_FILE_BYTES){large++;continue;}
-    const data=new FormData();data.append('file',item.blob,recordingFileName(item));data.append('target',deliveryTarget);data.append('upload_id',item.id);
-    const result=await api('/rooms/'+id+'/upload','POST',data);
-    if(result.delivery?.complete&&result.delivery?.file_available){await removeSegment(item.id);sent++;}
-    else failed++;
-   }catch{failed++;}
-  }
-  setVersion(value=>value+1);
-  if(failed)throw new Error('Ayrim yozuvlar yetkazilmadi. Lokal nusxalar saqlangan; yuborish holatini tekshiring.');
-  return [
-   sent?sent+' ta yozuv Telegram’ga yuborildi.':'',
-   large?'Katta yozuv qismlari lokal saqlandi. Bot chegarasi 45 MiB: yuklab olib Telegram ilovasi orqali yuboring.':'',
-   unfinished?'Yakunlanmagan yozuvlar lokal saqlandi. Avval yuklab olib tekshiring.':''
-  ].filter(Boolean).join(' ')||'Yuboriladigan yangi yozuv yo‘q.';
- }
  async function startRecording(){
   if(recordingProblem)throw new Error(recordingProblem);
+  if(!connected)throw new Error('Avval jonli darsga ulaning.');
   await stopRecording();
-  const screen=localParticipant.getTrackPublication(Track.Source.ScreenShare)?.track?.mediaStreamTrack;
-  if(!screen)throw new Error('Avval ekran ulashing.');
   const capture=new LocalRecorder(room,id,({final=true}={})=>{setVersion(value=>value+1);if(final)setRecording(false);},problem=>{setError(problem.message);setRecording(false);});
   recorder.current=capture;
-  try{await capture.start(screen);setRecording(true);}catch(problem){recorder.current=null;throw problem;}
+  try{await capture.start();setRecording(true);}catch(problem){recorder.current=null;throw problem;}
  }
  async function share(){
-  if(isScreenShareEnabled){await stopRecording();await localParticipant.setScreenShareEnabled(false);return;}
+  if(isScreenShareEnabled){await localParticipant.setScreenShareEnabled(false);return;}
   try{await publishScreen(localParticipant);}catch(problem){throw new Error(mediaError(problem));}
-  if(managed){
-   try{await startRecording();}
-   catch(problem){setError('Ekran ulashilmoqda, lekin yozuv boshlanmadi: '+mediaError(problem));}
-  }
  }
  async function selectInTelegram(kind){
   const selection=await api('/rooms/'+id+'/selection','POST',{kind});
@@ -169,8 +135,14 @@ export default function Classroom({initial,user,busy,run,leave,error,setError,no
    const result=await api('/rooms/'+id+'/end','POST');
    setMediaCleanupPending(result.media_closed===false);
    await room.disconnect();await reload();
-   notice('Dars tugatildi. Saqlangan yozuvlar va materiallarni ulashishingiz mumkin.');
-   try{notice('Dars tugatildi. '+await sendRecordings());}catch(problem){setError('Dars tugatildi. Yozuv yuborilmadi: '+problem.message+' Lokal nusxalar saqlangan.');}
+   notice('Dars tugatildi. Saqlangan yozuvlarni «Yozuvlar» bo‘limidan yuklab olishingiz mumkin.');
+ }
+ async function deleteLesson(){
+  await stopRecording();
+  await api('/rooms/'+id,'DELETE');
+  await room.disconnect();
+  await leave();
+  notice('Xona o‘chirildi.');
  }
  async function retryMediaCleanup(){
   const result=await api('/rooms/'+id+'/end','POST');
@@ -225,24 +197,25 @@ export default function Classroom({initial,user,busy,run,leave,error,setError,no
     <section className="media-section"><div className="section-heading"><h2><Icon name="monitor" size={18}/>Dars ekrani</h2><ScreenShareButton enabled={isScreenShareEnabled} allowed={screenAllowed} busy={busy} reason={screenReason} onShare={()=>run(share)}/></div><ScreenStage><div className="empty-stage"><div className="stage-illustration"><Icon name="monitor" size={43}/><span className="stage-cursor"><Icon name="arrow" size={15}/></span></div><h3>{detail.ended?'Dars yakunlangan':connected?'Ekran ulashilmagan':'Jonli darsga ulaning'}</h3><p>{detail.ended?'Saqlangan yozuvlarni Yozuvlar bo‘limidan topasiz.':connected?'Ekran ulashilganda shu yerda ko‘rinadi.':detail.media?.message||'Ovoz va ekran almashish uchun darsga ulaning.'}</p>{!detail.ended&&!connected&&mediaAvailable&&<button className="connect-cta" disabled={busy||connecting} onClick={()=>run(openMedia)}><Icon name={connecting?'loader':'headphones'} size={22} className={connecting?'spin':''}/>{connecting?'Ulanmoqda…':'Darsga ulanish'}<Icon name="arrow" size={20}/></button>}</div></ScreenStage></section>
     <CameraPanel allowed={managed&&detail.can_camera&&!detail.ended} busy={busy} run={run} onError={setError}/>
     {recording&&<div className="recording-status" role="status"><span className="recording-dot"/>Yozilmoqda <strong>{Math.floor(recordSeconds/60)}:{String(recordSeconds%60).padStart(2,'0')}</strong><button className="text-button" disabled={busy} onClick={()=>run(stopRecording)}><Icon name="stop" size={16}/>Saqlash</button></div>}
-    {managed&&!detail.ended&&isScreenShareEnabled&&<div className="recording-controls">{!recording?<button className="secondary" disabled={busy||!connected||Boolean(recordingProblem)} onClick={()=>run(startRecording)}><Icon name="record" size={17}/>Yozuvni boshlash</button>:<button className="secondary" disabled={busy} onClick={()=>run(async()=>{await stopRecording();notice(await sendRecordings());})}><Icon name="send" size={17}/>Yozuvni yakunlash va yuborish</button>}</div>}
+    {managed&&!detail.ended&&(connected||recording)&&<div className="recording-controls">{!recording?<button className="secondary" disabled={busy||!connected||Boolean(recordingProblem)} onClick={()=>run(startRecording)}><Icon name="record" size={17}/>Yozuvni boshlash</button>:<button className="secondary" disabled={busy} onClick={()=>run(async()=>{await stopRecording();notice('Yozuv qurilmaga saqlandi. «Yozuvlar» bo‘limidan yuklab olishingiz mumkin.');})}><Icon name="stop" size={17}/>Yozuvni to‘xtatish va saqlash</button>}</div>}
     {managed&&recordingProblem&&<p className="inline-hint"><Icon name="info" size={16}/>{recordingProblem}</p>}
     <MediaDiagnostics room={room} recording={recording} connected={connected}/>
    </div><div className="live-room-people"><PresenceParticipants members={detail.members} user={user} connected={connected} managed={managed} queue={interaction.state?.queue||[]} floorId={interaction.state?.floor?.user_id} onManage={()=>setTab('management')}/>{(interaction.state?.floor?.user_id===user.id||interaction.state?.my_position)&&<div className="room-support-note"><Icon name="hand" size={17}/><p>{interaction.state?.floor?.user_id===user.id?'So‘z sizga berildi. Jonli darsga ulanib, mikrofonni o‘zingiz yoqing.':'Navbatdagi o‘rningiz: '+interaction.state.my_position+'. Teacher yoki admin so‘z berishini kuting.'}</p></div>}{interaction.problem&&<div className="activity-error" role="alert"><Icon name="info" size={17}/><p>{interaction.problem}</p><button className="text-button" onClick={interaction.refresh}>Qayta urinish</button></div>}{!screenAllowed&&<div className="screen-permission-note"><Icon name="monitor" size={16}/><span>{screenReason}</span></div>}</div></div>
   </div>
-  {visited.materials&&<div role="tabpanel" id="panel-materials" aria-labelledby="tab-materials" hidden={tab!=='materials'} className="materials-panel"><div className="panel-heading"><h2>Materiallar va yozuvlar</h2></div><RecordingLibrary roomId={id} busy={busy} run={run} version={version} members={detail.members} managed={managed} groupLinked={detail.group_linked} target={deliveryTarget} onTargetChange={setDeliveryTarget} notice={notice} onError={setError}/></div>}
+  {visited.materials&&<div role="tabpanel" id="panel-materials" aria-labelledby="tab-materials" hidden={tab!=='materials'} className="materials-panel"><div className="panel-heading"><h2>Yozuvlar</h2></div><RecordingLibrary roomId={id} busy={busy} run={run} version={version} notice={notice} onError={setError}/></div>}
   {managed&&visited.management&&<div role="tabpanel" id="panel-management" aria-labelledby="tab-management" hidden={tab!=='management'}>
    <div className="panel-heading"><h2>Xona boshqaruvi</h2></div>
    <RoomLifecycle ended={detail.ended} managed={managed} busy={busy} onReopen={()=>run(reopenLesson)}/>
    <RoomSettings detail={detail} busy={busy} run={run} notice={notice} onInvite={(require_key,hours=24)=>api('/rooms/'+id+'/invite','POST',{require_key,hours})} onRevokeInvite={async()=>{await api('/rooms/'+id+'/invite/revoke','POST');await reload();notice('Taklif yopildi. Yangi odamlar eski havola bilan qo‘shila olmaydi.');}} onAdmin={async value=>{const telegram_id=Number(value);if(!Number.isSafeInteger(telegram_id)||telegram_id<=0)throw new Error('To‘g‘ri Telegram user ID kiriting.');await api('/rooms/'+id+'/admins','POST',{telegram_id,enabled:true});await reload();notice('Administrator tayinlandi.');}} onSelection={selectInTelegram}/>
    <MemberPanel detail={detail} user={user} busy={busy} run={run} onAction={action} onMuteAll={muteAll}/>
    {!detail.ended&&<section className="card end-lesson-card"><div><h3>Darsni yakunlash</h3><p>Barcha qatnashchilar uchun darsni yoping. Yozuvlar va materiallar saqlanadi.</p></div><button className="danger" disabled={busy} onClick={()=>setConfirm('end')}><Icon name="stop" size={17}/>Darsni tugatish</button></section>}
+   {detail.role==='teacher'&&<section className="card end-lesson-card"><div><h3>Xonani o‘chirish</h3><p>Xona va undagi barcha xabarlar, takliflar hamda a’zoliklar butunlay o‘chiriladi.</p></div><button className="danger" disabled={busy} onClick={()=>setConfirm('delete')}><Icon name="trash" size={17}/>Xonani o‘chirish</button></section>}
   </div>}
   {detail.ended&&<p className="ended-inline"><Icon name="check" size={17}/>Dars yakunlangan. Materiallar siz uchun ochiq.</p>}
   {connecting&&<div className="reconnecting-banner" role="status"><Icon name="loader" className="spin" size={17}/>Ulanish tiklanmoqda. Ekran ulashishni qayta bosishingiz shart emas.</div>}
   <BottomNavigation busy={busy} screenEnabled={isScreenShareEnabled} screenAllowed={screenAllowed} screenReason={screenReason} onScreen={()=>run(share)} onLeave={()=>setConfirm('leave')} activity={interaction.state} panel={interactionPanel} onChat={()=>setInteractionPanel('chat')} onQueue={()=>setInteractionPanel('queue')} onHand={()=>run(toggleHand)} handDisabled={!interaction.state||detail.ended||interaction.state.ended||interaction.state.floor?.user_id===user.id}/>
   <InteractionDrawer panel={interactionPanel} onClose={()=>setInteractionPanel(null)} activity={interaction} user={user} busy={busy} run={run} onError={setError} onQueueAction={queueAction} onHand={toggleHand} ended={detail.ended}/>
   <HandNotificationStack items={handAlerts} onOpenQueue={key=>{dismissHandAlert(key);setInteractionPanel('queue');}} onDismiss={dismissHandAlert}/>
-  <ConfirmationModal open={Boolean(confirm)} title={confirm==='end'?'Darsni yakunlaysizmi?':'Xonadan chiqasizmi?'} busy={busy} error={error} confirmLabel={confirm==='end'?'Darsni tugatish':'Xonadan chiqish'} onCancel={()=>{setError('');setConfirm(null);}} onConfirm={()=>run(async()=>{if(confirm==='end'){await endLesson();setTab('materials');}else{await stopRecording();await room.disconnect();await leave();}setConfirm(null);})}>{confirm==='end'?'Dars barcha qatnashchilar uchun tugaydi. Yozuvlar saqlanadi, yangi takliflar yopiladi.':'Jonli ulanish to‘xtaydi. Yozilayotgan video saqlanadi va darsga keyinroq qaytishingiz mumkin.'}</ConfirmationModal>
+  <ConfirmationModal open={Boolean(confirm)} title={confirm==='end'?'Darsni yakunlaysizmi?':confirm==='delete'?'Xonani o‘chirasizmi?':'Xonadan chiqasizmi?'} icon={confirm==='delete'?'trash':'exit'} cancelLabel={confirm==='leave'?'Qolish':'Bekor qilish'} busy={busy} error={error} confirmLabel={confirm==='end'?'Darsni tugatish':confirm==='delete'?'Xonani o‘chirish':'Xonadan chiqish'} onCancel={()=>{setError('');setConfirm(null);}} onConfirm={()=>run(async()=>{if(confirm==='end'){await endLesson();setTab('materials');}else if(confirm==='delete'){await deleteLesson();}else{await stopRecording();await room.disconnect();await leave();}setConfirm(null);})}>{confirm==='end'?'Dars barcha qatnashchilar uchun tugaydi. Yozuvlar saqlanadi, yangi takliflar yopiladi.':confirm==='delete'?'Bu xona va unga bog‘liq barcha xabarlar, navbatlar, takliflar hamda a’zoliklar butunlay o‘chiriladi. Bu amalni ortga qaytarib bo‘lmaydi.':'Jonli ulanish to‘xtaydi. Yozilayotgan video saqlanadi va darsga keyinroq qaytishingiz mumkin.'}</ConfirmationModal>
  </main></RoomPresenceProvider>;
 }

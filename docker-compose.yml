@@ -50,7 +50,6 @@ services:
     depends_on:
       migrate: {condition: service_completed_successfully}
       redis: {condition: service_started}
-    tmpfs: ["/tmp:size=96m,mode=1777"]
     mem_limit: 320m
   bot:
     <<: *common

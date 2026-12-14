@@ -45,10 +45,7 @@ LIVEKIT_URL = os.getenv('LIVEKIT_URL', 'http://livekit:7880')
 LIVEKIT_PUBLIC_URL = os.getenv('LIVEKIT_PUBLIC_URL', 'wss://rtc.example.com')
 LIVEKIT_API_KEY = os.getenv('LIVEKIT_API_KEY', '')
 LIVEKIT_API_SECRET = os.getenv('LIVEKIT_API_SECRET', '')
-MAX_UPLOAD_BYTES = 45 * 1024 * 1024
-FILE_UPLOAD_MAX_MEMORY_SIZE = 0
 DATA_UPLOAD_MAX_MEMORY_SIZE = 1024 * 1024
-FILE_UPLOAD_HANDLERS = ['classrooms.uploads.BoundedUploadHandler']
 
 # Demo auth may only run in a separate loopback process, never behind the public tunnel.
 if LOCAL_DEMO_ENABLED:

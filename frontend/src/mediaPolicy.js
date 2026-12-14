@@ -33,9 +33,9 @@ export function playbackVolume(ref,selected){
  if(ref.participant.isLocal)return 0;
  return ref.source===Track.Source.ScreenShareAudio?(ref.participant.identity===selected?1:0):1;
 }
-export function recordAudioAllowed(track,isLocal){
- // Each recording contains its owner's screen audio plus the room conversation.
- return isLocal||track?.source!==Track.Source.ScreenShareAudio;
+export function recordAudioAllowed(track,isLocal,hasLocalScreenAudio=true){
+ // Each recording contains its own screen audio plus room conversation; remote screen audio is included when local screen audio is absent.
+ return isLocal||!hasLocalScreenAudio||track?.source!==Track.Source.ScreenShareAudio;
 }
 
 export async function toggleCamera(participant){
