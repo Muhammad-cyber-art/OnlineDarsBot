@@ -28,7 +28,11 @@ function App(){
   try{return await action();}catch(problem){setError(problem.message||'Amal bajarilmadi. Qayta urinib ko‘ring.');}
   finally{actionRunning.current=false;setBusy(false);}
  }
- async function refresh(){const result=await api('/rooms');setRooms(result);}
+ async function refresh(){
+  const [result,me]=await Promise.all([api('/rooms'),sessionStorage.getItem('session')?api('/auth/me').catch(()=>null):Promise.resolve(null)]);
+  if(me?.user){setUser(me.user);sessionStorage.setItem('profile',JSON.stringify(me.user));}
+  setRooms(result);
+ }
  function accept(auth){setSession(auth.token);setUser(auth.user);sessionStorage.setItem('profile',JSON.stringify(auth.user));}
  async function enter(id){
   const room=await api('/rooms/'+id);

@@ -36,7 +36,7 @@ SECURE_CONTENT_TYPE_NOSNIFF = True
 BOT_TOKEN = os.getenv('BOT_TOKEN', '')
 BOT_USERNAME = os.getenv('BOT_USERNAME', '')
 BOT_INTERNAL_SECRET = os.getenv('BOT_INTERNAL_SECRET', '')
-TEACHER_IDS = {int(x) for x in os.getenv('TEACHER_IDS', '').split(',') if x.strip()}
+TEACHER_IDS = {int(p) for item in os.getenv('TEACHER_IDS', '').split(',') for p in [item.strip(' "\'\t\r\n')] if p}
 # Demo identities are impossible Telegram user IDs and only enabled locally.
 if LOCAL_DEV and os.getenv('LOCAL_DEMO_ENABLED') == '1' and os.getenv('SQLITE_TEST') != '1':
     TEACHER_IDS.add(int(os.getenv('LOCAL_DEMO_TEACHER_ID', '-900000001')))
