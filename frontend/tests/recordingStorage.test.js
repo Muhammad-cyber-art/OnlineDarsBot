@@ -139,3 +139,35 @@ test('part metadata stays ordered and cancelled empty preparation leaves no file
  assert.equal((await storage.getSegment(rows[1].id)).sessionCreated,20);
  for(const row of rows)await storage.removeSegment(row.id);
 });
+
+test('Mini App download shares natively when supported and falls back to Telegram bot chat otherwise',async()=>{
+ const store=await createRecordingStore({id:'mini-app-1',roomId:'room-1',created:400,mime:'video/webm'},{preferDisk:false});
+ await store.append(new Blob(['hello']));
+ await store.finish({durationMs:1000});
+
+ const shared=[];
+ const shareScope={
+  Telegram:{WebApp:{initData:'signed'}},
+  File:class MockFile{constructor(parts,name,opts){this.parts=parts;this.name=name;this.type=opts?.type;}},
+  navigator:{canShare:()=>true,share:async data=>{shared.push(data);}},
+ };
+ let fallbackCalls=0;
+ const res1=await storage.downloadRecording({id:'mini-app-1',storage:'chunks'},{scope:shareScope,onSendToTelegram:async()=>{fallbackCalls++;}});
+ assert.equal(res1.method,'share');
+ assert.equal(shared.length,1);
+ assert.equal(fallbackCalls,0);
+
+ // AbortError means the user cancelled the share sheet; do not auto-upload.
+ const abortScope={...shareScope,navigator:{canShare:()=>true,share:async()=>{throw Object.assign(new Error('cancelled'),{name:'AbortError'});}}};
+ await assert.rejects(storage.downloadRecording({id:'mini-app-1',storage:'chunks'},{scope:abortScope,onSendToTelegram:async()=>{fallbackCalls++;}}),{name:'AbortError'});
+ assert.equal(fallbackCalls,0);
+
+ // When Web Share is unavailable (e.g. Telegram Desktop WebView), send via Telegram bot chat.
+ const noShareScope={Telegram:{WebApp:{initData:'signed'}},navigator:{}};
+ const res2=await storage.downloadRecording({id:'mini-app-1',storage:'chunks'},{scope:noShareScope,onSendToTelegram:async item=>{fallbackCalls++;return {bot_link:'https://t.me/bot',bytes:item.blob.size};}});
+ assert.equal(res2.method,'telegram');
+ assert.equal(res2.bot_link,'https://t.me/bot');
+ assert.equal(fallbackCalls,1);
+
+ await storage.removeSegment('mini-app-1');
+});

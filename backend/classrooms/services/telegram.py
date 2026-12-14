@@ -1,9 +1,20 @@
 from aiogram import Bot
+from aiogram.types import FSInputFile
 from django.conf import settings
 async def _bot_id(bot):
     if getattr(bot, 'id', None):
         return bot.id
     return (await bot.get_me(request_timeout=15)).id
+
+
+async def send_personal_recording(path, telegram_id, caption, filename):
+    async with Bot(settings.BOT_TOKEN) as bot:
+        await bot.send_document(
+            telegram_id,
+            FSInputFile(path, filename=filename),
+            caption=caption[:1024],
+            request_timeout=180,
+        )
 async def verify_group(chat_id, telegram_id):
     async with Bot(settings.BOT_TOKEN) as bot:
         member = await bot.get_chat_member(chat_id, telegram_id)

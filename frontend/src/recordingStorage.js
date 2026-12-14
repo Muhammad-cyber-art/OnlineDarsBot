@@ -153,17 +153,40 @@ export async function createRecordingStore(item,{diskFactory,preferDisk=true}={}
   }
  };
 }
-export async function downloadRecording(metadata){
+export function isTelegramMiniApp(scope=globalThis){
+ return Boolean(scope.Telegram?.WebApp?.initData);
+}
+export async function downloadRecording(metadata,{onSendToTelegram,scope=globalThis}={}){
  if(metadata.active)throw new Error('Avval yozuvni to‘xtatib saqlang.');
- if(metadata.storage==='chunks'&&typeof globalThis.showSaveFilePicker==='function'){
+ if(isTelegramMiniApp(scope)){
+  const item=await getSegment(metadata.id);if(!item)throw new Error('Yozuv topilmadi.');
+  const filename=recordingFileName(item);
+  if(typeof scope.navigator?.share==='function'&&typeof scope.File==='function'){
+   const file=new scope.File([item.blob],filename,{type:item.mime||'video/webm'});
+   if(!scope.navigator.canShare||scope.navigator.canShare({files:[file]})){
+    try{
+     await scope.navigator.share({files:[file],title:filename});
+     return {method:'share'};
+    }catch(error){
+     if(error?.name==='AbortError')throw error;
+    }
+   }
+  }
+  if(typeof onSendToTelegram==='function'){
+   const result=await onSendToTelegram(item);
+   return {method:'telegram',...(result||{})};
+  }
+ }
+ if(metadata.storage==='chunks'&&typeof scope.showSaveFilePicker==='function'){
   // Invoke the picker before the first await so the user's click remains valid.
-  const handle=await globalThis.showSaveFilePicker({suggestedName:recordingFileName(metadata),types:[{description:'Dars videosi',accept:{'video/webm':['.webm']}}]});
+  const handle=await scope.showSaveFilePicker({suggestedName:recordingFileName(metadata),types:[{description:'Dars videosi',accept:{'video/webm':['.webm']}}]});
   const writable=await handle.createWritable();
   try{for await(const blob of recordingChunks(metadata))await writable.write(blob);await writable.close();}
   catch(error){await writable.abort().catch(()=>{});throw error;}
-  return;
+  return {method:'download'};
  }
  const item=await getSegment(metadata.id);if(!item)throw new Error('Yozuv topilmadi.');
  const url=URL.createObjectURL(item.blob),link=document.createElement('a');
  link.href=url;link.download=recordingFileName(item);link.click();setTimeout(()=>URL.revokeObjectURL(url),30000);
+ return {method:'download'};
 }

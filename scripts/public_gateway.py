@@ -12,7 +12,7 @@ from env_config import read_config
 from rtc_gateway import RTC_PATHS, relay_rtc
 
 ROOT = Path(__file__).resolve().parent.parent
-PUBLIC_API = re.compile(r'/api/(?:auth/(?:telegram|desktop|me|browser(?:/complete)?)|join|groups(?:/-[0-9]+/(?:sync|bind|unbind|send-invite|leave))?|rooms(?:/[a-fA-F0-9-]{36}(?:/(?:invite(?:/revoke)?|activity|hand|queue|chat(?:/read)?|token|end|reopen|bind|admins|mute-all|selection(?:/[A-Za-z0-9_-]{32})?|members/[0-9]+))?)?)')
+PUBLIC_API = re.compile(r'/api/(?:auth/(?:telegram|desktop|me|browser(?:/complete)?)|recordings/telegram|join|groups(?:/-[0-9]+/(?:sync|bind|unbind|send-invite|leave))?|rooms(?:/[a-fA-F0-9-]{36}(?:/(?:invite(?:/revoke)?|activity|hand|queue|chat(?:/read)?|token|end|reopen|bind|admins|mute-all|selection(?:/[A-Za-z0-9_-]{32})?|members/[0-9]+))?)?)')
 HOP_HEADERS = {'host','connection','keep-alive','proxy-authenticate','proxy-authorization','te','trailer','transfer-encoding','upgrade'}
 INTERNAL_HEADERS = {'x-bot-secret','x-telegram-id','forwarded','x-forwarded-host','x-forwarded-for','x-forwarded-proto'}
 
@@ -23,7 +23,7 @@ def response_headers(headers):
     return {key:value for key,value in headers.items() if key.lower() not in HOP_HEADERS | {'server'}}
 
 def create_app(dist=None, backend='http://127.0.0.1:8000', bot='http://127.0.0.1:8080', rtc='http://127.0.0.1:7880', hotspot=False):
-    app = web.Application(client_max_size=1024*1024)
+    app = web.Application(client_max_size=46*1024*1024)
     app['dist'] = Path(dist) if dist else ROOT / 'frontend/dist'
     app['backend'] = backend
     app['bot'] = bot
@@ -74,7 +74,7 @@ def create_app(dist=None, backend='http://127.0.0.1:8000', bot='http://127.0.0.1
             return response
         if request.method not in ('GET','POST','DELETE'):
             raise web.HTTPMethodNotAllowed(request.method,['GET','POST','DELETE'])
-        limit = 1024*1024
+        limit = 46*1024*1024 if path == '/api/recordings/telegram' else 1024*1024
         if request.content_length is not None and request.content_length > limit:
             raise web.HTTPRequestEntityTooLarge(max_size=limit, actual_size=request.content_length)
         headers = request_headers(request.headers)

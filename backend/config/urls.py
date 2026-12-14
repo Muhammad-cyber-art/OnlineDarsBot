@@ -5,6 +5,7 @@ from classrooms.groups_views import BotGroupSyncView, GroupsView, GroupSyncView,
 from classrooms.webhooks import LiveKitWebhook
 from classrooms.admin_roles import AdminRoleView
 from classrooms.selections import SelectionView, SelectionBridgeView
+from classrooms.recordings import PersonalRecordingUploadView
 from users.browser_login import BrowserLoginStartView, BrowserLoginCompleteView, BrowserLoginBridgeView
 from classrooms.activity import ActivityView, HandView, QueueView, ChatView, ReadChatView
 urlpatterns = [
@@ -24,6 +25,7 @@ urlpatterns = [
     path("api/livekit/webhook", LiveKitWebhook.as_view()),
     path('api/auth/telegram', AuthView.as_view()), path('api/auth/desktop', DesktopLoginView.as_view()),
     path('api/auth/me', MeView.as_view()),
+    path('api/recordings/telegram', PersonalRecordingUploadView.as_view()),
     path('api/internal/identity', BotIdentityView.as_view()),
     path('api/internal/groups/sync', BotGroupSyncView.as_view()),
     path('api/groups', GroupsView.as_view()),

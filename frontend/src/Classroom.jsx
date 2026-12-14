@@ -9,6 +9,7 @@ import {canPublishSource,publishScreen,toggleMicrophone} from './mediaPolicy';
 import RoomLifecycle from './RoomLifecycle';
 import MediaDiagnostics from './MediaDiagnostics.jsx';
 import {LocalRecorder,recordingSupport,mediaError} from './recording';
+import {isTelegramMiniApp} from './recordingStorage';
 import {MemberPanel,RoomSettings} from './RoomManagement';
 import Icon from './ui/Icon';
 import {ConfirmationModal} from './ui/Feedback';
@@ -107,7 +108,8 @@ export default function Classroom({initial,user,busy,run,leave,error,setError,no
   if(recordingProblem)throw new Error(recordingProblem);
   if(!connected)throw new Error('Avval jonli darsga ulaning.');
   await stopRecording();
-  const capture=new LocalRecorder(room,id,({final=true}={})=>{setVersion(value=>value+1);if(final)setRecording(false);},problem=>{setError(problem.message);setRecording(false);});
+  const options=isTelegramMiniApp()?{maxPartBytes:44*1024*1024}:{};
+  const capture=new LocalRecorder(room,id,({final=true}={})=>{setVersion(value=>value+1);if(final)setRecording(false);},problem=>{setError(problem.message);setRecording(false);},options);
   recorder.current=capture;
   try{await capture.start();setRecording(true);}catch(problem){recorder.current=null;throw problem;}
  }
