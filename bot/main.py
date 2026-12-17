@@ -387,7 +387,26 @@ async def resolve_tunnel_ip(tunnel_host, attempts=15, delay=1.0):
             last_error = error
             if attempt + 1 < attempts:
                 await asyncio.sleep(delay)
-    raise last_error
+        raise last_error
+
+
+async def sync_bot_info(bot, attempts=5, delay=1.0):
+    try:
+        me = await bot.get_me()
+    except Exception:
+        return
+    username = (getattr(me, 'username', None) or '').strip().lstrip('@')
+    if not username:
+        return
+    for attempt in range(attempts):
+        try:
+            response = await http.post(API + '/internal/bot-info', json={'username': username}, headers={'X-Bot-Secret': SECRET})
+            if not response.is_error:
+                return
+        except httpx.HTTPError:
+            pass
+        if attempt + 1 < attempts:
+            await asyncio.sleep(delay)
 
 
 async def main():
@@ -408,6 +427,7 @@ async def main():
         host = '127.0.0.1' if os.getenv('LOCAL_DEV') == '1' else '0.0.0.0'
         await web.TCPSite(runner, host, 8080).start()
         try:
+            await sync_bot_info(bot)
             await bot.set_chat_menu_button(menu_button=MenuButtonWebApp(text='Darslar',web_app=WebAppInfo(url=APP)))
             webhook_options = {}
             tunnel_host = urlsplit(APP).hostname or ''

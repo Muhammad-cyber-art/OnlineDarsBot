@@ -13,6 +13,7 @@ from django.utils.crypto import salted_hmac,constant_time_compare
 from rest_framework.exceptions import PermissionDenied,ValidationError,NotFound
 from ..models import LessonRoom,RoomInvite,RoomMembership
 from ..permissions import membership
+from users.views import current_bot_username
 
 SMART=re.compile(r'^join_1_([A-Za-z0-9_-]{32,40})_([A-Za-z0-9_-]{16})$')
 LEGACY=re.compile(r'^join_([A-Za-z0-9_-]{1,40})$')
@@ -31,9 +32,10 @@ def proof_for(invite):
 
 def serialize(invite,room,key=None):
     payload=f'join_1_{invite.token}_{proof_for(invite)}'
+    bot_name=current_bot_username()
     result={'token':invite.token,'join_payload':payload,'key_required':bool(invite.key_hash),
-            'deep_link':f'https://t.me/{settings.BOT_USERNAME}?start={payload}',
-            'manual_link':f'https://t.me/{settings.BOT_USERNAME}?start=join_{invite.token}',
+            'deep_link':f'https://t.me/{bot_name}?start={payload}',
+            'manual_link':f'https://t.me/{bot_name}?start=join_{invite.token}',
             'expires_at':invite.expires_at,'room_id':str(room.pk),'room_title':room.title}
     if key is not None:result['key']=key
     return result

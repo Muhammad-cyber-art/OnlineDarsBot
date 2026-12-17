@@ -34,7 +34,7 @@ DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
 SECURE_CONTENT_TYPE_NOSNIFF = True
 BOT_TOKEN = os.getenv('BOT_TOKEN', '')
-BOT_USERNAME = os.getenv('BOT_USERNAME', '')
+BOT_USERNAME = os.getenv('BOT_USERNAME', '').strip().lstrip('@')
 BOT_INTERNAL_SECRET = os.getenv('BOT_INTERNAL_SECRET', '')
 TEACHER_IDS = {int(p) for item in os.getenv('TEACHER_IDS', '').split(',') for p in [item.strip(' "\'\t\r\n')] if p}
 # Demo identities are impossible Telegram user IDs and only enabled locally.

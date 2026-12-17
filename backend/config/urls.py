@@ -1,5 +1,5 @@
 from django.urls import path, re_path
-from users.views import AuthView, BotIdentityView, DesktopLoginView, MeView
+from users.views import AuthView, BotIdentityView, BotInfoView, DesktopLoginView, MeView
 from classrooms.views import RoomsView, RoomView, InviteView, JoinView, MemberView, MuteAllView, TokenView, EndView, BindView, RevokeInviteView, ReopenView
 from classrooms.groups_views import BotGroupSyncView, GroupsView, GroupSyncView, GroupBindView, GroupUnbindView, GroupSendInviteView, GroupLeaveView
 from classrooms.webhooks import LiveKitWebhook
@@ -27,6 +27,7 @@ urlpatterns = [
     path('api/auth/me', MeView.as_view()),
     path('api/recordings/telegram', PersonalRecordingUploadView.as_view()),
     path('api/internal/identity', BotIdentityView.as_view()),
+    path('api/internal/bot-info', BotInfoView.as_view()),
     path('api/internal/groups/sync', BotGroupSyncView.as_view()),
     path('api/groups', GroupsView.as_view()),
     re_path(r'^api/groups/(?P<chat_id>-[0-9]+)/sync$', GroupSyncView.as_view()),

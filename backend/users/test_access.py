@@ -115,3 +115,18 @@ class AccountAccessTests(TestCase):
         with override_settings(TEACHER_IDS={501}):
             res = self.client.get('/api/auth/me')
             self.assertTrue(res.data['user']['is_teacher'])
+
+    def test_runtime_bot_username_sync_overrides_stale_env_and_resets_when_token_changes(self):
+        from .views import current_bot_username
+        with override_settings(BOT_TOKEN='111:first', BOT_USERNAME='@old_bot'):
+            self.assertEqual(current_bot_username(), 'old_bot')
+            self.assertEqual(self.client.post('/api/internal/bot-info', {'username': 'Jamshidaudiochatbot'}).status_code, 403)
+            res = self.client.post(
+                '/api/internal/bot-info',
+                {'username': '@Jamshidaudiochatbot'},
+                HTTP_X_BOT_SECRET='access-test',
+            )
+            self.assertEqual(res.status_code, 200)
+            self.assertEqual(current_bot_username(), 'Jamshidaudiochatbot')
+        with override_settings(BOT_TOKEN='222:second', BOT_USERNAME='fallback_new_bot'):
+            self.assertEqual(current_bot_username(), 'fallback_new_bot')

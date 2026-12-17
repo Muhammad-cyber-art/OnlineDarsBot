@@ -12,7 +12,7 @@ from rest_framework.response import Response
 from rest_framework.exceptions import AuthenticationFailed, ValidationError, PermissionDenied
 from rest_framework.throttling import ScopedRateThrottle
 from .models import BrowserLogin, User
-from .views import session
+from .views import current_bot_username, session
 
 def digest(value):
     return hashlib.sha256(value.encode()).hexdigest()
@@ -28,7 +28,8 @@ class BrowserLoginStartView(APIView):
     throttle_classes=[ScopedRateThrottle]
     throttle_scope='browser_create'
     def post(self,request):
-        if not settings.BOT_USERNAME:
+        bot_name=current_bot_username()
+        if not bot_name:
             return Response({'detail':'Telegram bot hali sozlanmagan.'},status=503)
         # Bounded opportunistic cleanup, without an extra worker.
         old=list(BrowserLogin.objects.filter(expires_at__lt=timezone.now()-timedelta(days=1)).values_list('pk',flat=True)[:200])
@@ -36,7 +37,7 @@ class BrowserLoginStartView(APIView):
         verifier=secrets.token_urlsafe(32)
         login=BrowserLogin.objects.create(verifier_hash=digest(verifier),display_code=f'{secrets.randbelow(1000000):06d}')
         response=Response({**context(login),'verifier':verifier,
-            'deep_link':f'https://t.me/{settings.BOT_USERNAME}?start=login_{login.pk}'},status=201)
+            'deep_link':f'https://t.me/{bot_name}?start=login_{login.pk}'},status=201)
         response['Cache-Control']='no-store'
         return response
 

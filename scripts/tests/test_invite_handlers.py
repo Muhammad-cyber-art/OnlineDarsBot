@@ -171,3 +171,12 @@ class EasyJoinHandlerTests(unittest.IsolatedAsyncioTestCase):
             await bot.delete_room(ok_msg)
             call.assert_awaited_once_with(ok_msg.from_user,'DELETE',f'/rooms/{room_id}')
         self.assertEqual(ok_msg.answer.call_args.args[0],'Xona o‘chirildi.')
+
+    async def test_sync_bot_info_pushes_live_username_to_backend(self):
+        fake_bot=SimpleNamespace(get_me=AsyncMock(return_value=SimpleNamespace(username='Jamshidaudiochatbot')))
+        ok_resp=httpx.Response(200,json={'ok':True},request=httpx.Request('POST','http://backend/api/internal/bot-info'))
+        with patch.object(bot.http,'post',new_callable=AsyncMock,return_value=ok_resp) as post:
+            await bot.sync_bot_info(fake_bot,attempts=2,delay=0)
+        post.assert_awaited_once()
+        self.assertTrue(post.call_args.args[0].endswith('/internal/bot-info'))
+        self.assertEqual(post.call_args.kwargs['json'],{'username':'Jamshidaudiochatbot'})

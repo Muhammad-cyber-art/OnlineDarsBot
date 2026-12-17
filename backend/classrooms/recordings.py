@@ -10,6 +10,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 from .models import LessonRoom
 from .services import telegram
+from users.views import current_bot_username
 
 UPLOAD_SLOTS = threading.BoundedSemaphore(2)
 
@@ -63,9 +64,10 @@ class PersonalRecordingUploadView(APIView):
                 error = APIException('Telegram bilan aloqa uzildi. Qayta urinib ko‘ring.')
                 error.status_code = 502
                 raise error
+            bot_name = current_bot_username()
             return Response({
                 'ok': True,
-                'bot_link': f'https://t.me/{settings.BOT_USERNAME}' if settings.BOT_USERNAME else '',
+                'bot_link': f'https://t.me/{bot_name}' if bot_name else '',
             })
         finally:
             if acquired:

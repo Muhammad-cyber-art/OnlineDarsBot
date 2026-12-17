@@ -1,6 +1,7 @@
 import hashlib
 import hmac
 import json
+import re
 import secrets
 import time
 from urllib.parse import parse_qsl
@@ -89,3 +90,29 @@ class MeView(APIView):
     def get(self, request):
         user = request.user
         return Response({'user': {'id': user.pk, 'name': user.display_name, 'is_teacher': user.can_create_rooms}})
+
+
+def _bot_token_hash():
+    return hashlib.sha256(settings.BOT_TOKEN.encode()).hexdigest()[:16] if settings.BOT_TOKEN else ''
+
+
+def current_bot_username():
+    entry = cache.get('runtime:bot_username')
+    if isinstance(entry, dict) and entry.get('token_hash') == _bot_token_hash() and entry.get('username'):
+        return str(entry['username']).strip().lstrip('@')
+    return (settings.BOT_USERNAME or '').strip().lstrip('@')
+
+
+class BotInfoView(APIView):
+    permission_classes = [AllowAny]
+    authentication_classes = []
+    throttle_classes = []
+
+    def post(self, request):
+        if not settings.BOT_INTERNAL_SECRET or not secrets.compare_digest(request.headers.get('X-Bot-Secret', ''), settings.BOT_INTERNAL_SECRET):
+            raise AuthenticationFailed()
+        username = str(request.data.get('username') or '').strip().lstrip('@')
+        if not re.fullmatch(r'[A-Za-z0-9_]{3,64}', username):
+            raise ValidationError('Invalid bot username')
+        cache.set('runtime:bot_username', {'token_hash': _bot_token_hash(), 'username': username}, 7 * 24 * 3600)
+        return Response({'ok': True, 'username': username})

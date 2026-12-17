@@ -10,6 +10,7 @@ from ..models import LessonRoom
 from ..permissions import membership
 from .groups import bind_group
 from .roles import assign_admin
+from users.views import current_bot_username
 
 TTL=600
 def key(token):return 'room-selection:'+token
@@ -30,7 +31,7 @@ def create(room,actor,kind):
     if previous:cache.delete(key(previous))
     cache.set(key(token),context,TTL)
     cache.set(latest_key(room.pk,actor.pk),token,TTL)
-    return {'token':token,'deep_link':f'https://t.me/{settings.BOT_USERNAME}?start=pick_{token}','expires_in':TTL,**public(context)}
+    return {'token':token,'deep_link':f'https://t.me/{current_bot_username()}?start=pick_{token}','expires_in':TTL,**public(context)}
 
 def context_for(token,actor,room_id=None):
     context=cache.get(key(token))
