@@ -5,7 +5,7 @@ import {canPublishSource,toggleCamera} from './mediaPolicy.js';
 import {mediaError} from './recording.js';
 import useTileFullscreen from './room/useTileFullscreen';
 import Icon from './ui/Icon';
-export default function CameraPanel({allowed,busy,run,onError}){
+export default function CameraPanel({allowed,busy,run,onError,showControls=true}){
  const room=useRoomContext(),state=useConnectionState();
  const {localParticipant,isCameraEnabled}=useLocalParticipant();
  const cameras=useTracks([Track.Source.Camera]).filter(ref=>ref.publication.track&&!ref.publication.isMuted);
@@ -32,7 +32,7 @@ export default function CameraPanel({allowed,busy,run,onError}){
  if(!allowed&&!cameras.length&&!isCameraEnabled)return null;
  return <section className="card camera-panel">
   <div className="section-heading"><h2><Icon name="camera" size={18}/>Jonli kamera</h2>
-   {(allowed||isCameraEnabled)&&<button title={!connected?"Avval jonli darsga ulaning":""} disabled={busy||!connected||(!permitted&&!isCameraEnabled)||(!supported&&!isCameraEnabled)}
+   {showControls&&(allowed||isCameraEnabled)&&<button title={!connected?"Avval jonli darsga ulaning":""} disabled={busy||!connected||(!permitted&&!isCameraEnabled)||(!supported&&!isCameraEnabled)}
     onClick={()=>run(async()=>{try{await toggleCamera(localParticipant);}catch(error){throw new Error(mediaError(error));}})}><Icon name="camera" size={17}/>{isCameraEnabled?'Kamerani o‘chirish':'Kamerani yoqish'}</button>}</div>
   {allowed&&!supported&&<p>Kamera uchun HTTPS manzilda Chrome yoki Edge orqali oching.</p>}
   {allowed&&<p className="selection-hint">Kamera mikrofonni avtomatik yoqmaydi. Yozuv qo‘lda yoqilganda kamera, ekran va ovoz birga yozib olinadi.</p>}

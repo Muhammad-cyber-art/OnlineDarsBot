@@ -8,9 +8,15 @@ import Icon from './ui/Icon';
 function SelectedRoomAudio({selected}){
  const tracks=useTracks([Track.Source.Microphone,Track.Source.ScreenShareAudio,Track.Source.Unknown],{onlySubscribed:true,updateOnlyOn:[]})
   .filter(ref=>!ref.participant.isLocal&&ref.publication.kind===Track.Kind.Audio);
- // Set volume before AudioTrack's attach effect so a newly arriving second video stays silent.
- useLayoutEffect(()=>{for(const ref of tracks)ref.publication.track?.setVolume(playbackVolume(ref,selected));},[tracks,selected]);
- return <div hidden>{tracks.map(ref=><AudioTrack key={ref.publication.trackSid} trackRef={ref} volume={playbackVolume(ref,selected)}/>)}</div>;
+ const activeMicCount=tracks.filter(ref=>ref.source!==Track.Source.ScreenShareAudio&&!ref.publication.isMuted&&ref.participant.isSpeaking).length||1;
+ // Set volume before AudioTrack's attach effect so a newly arriving second video stays silent
+ // and concurrent microphones stay balanced without muting earlier speakers.
+ useLayoutEffect(()=>{
+  for(const ref of tracks){
+   ref.publication.track?.setVolume(playbackVolume(ref,selected,activeMicCount));
+  }
+ },[tracks,selected,activeMicCount]);
+ return <div hidden>{tracks.map(ref=><AudioTrack key={ref.publication.trackSid} trackRef={ref} volume={playbackVolume(ref,selected,activeMicCount)}/>)}</div>;
 }
 export default function ScreenStage({children}){
  const screens=useTracks([Track.Source.ScreenShare]).filter(ref=>ref.publication.track);

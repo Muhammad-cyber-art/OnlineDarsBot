@@ -7,7 +7,6 @@ def camera_allowed(member):
     return member.role in ('teacher','admin') and getattr(member,'can_camera',False)
 
 def sources(member):
-    privileged = member.role in ('teacher', 'admin')
     return (['microphone'] if member.can_mic else []) + (['screen_share', 'screen_share_audio'] if member.can_screen else []) + (['camera'] if camera_allowed(member) else [])
 def metadata(member):
     return json.dumps({'role': member.role, 'can_mic': member.can_mic, 'can_screen': member.can_screen, 'can_camera': camera_allowed(member)})

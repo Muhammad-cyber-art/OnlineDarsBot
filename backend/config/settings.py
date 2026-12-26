@@ -10,7 +10,7 @@ TUNNEL_ENABLED = LOCAL_DEV and os.getenv('TUNNEL_ENABLED') == '1'
 HOTSPOT_ENABLED = LOCAL_DEV and TUNNEL_ENABLED and os.getenv('HOTSPOT_ENABLED') == '1'
 SECRET_KEY = os.environ['DJANGO_SECRET_KEY']
 DEBUG = os.getenv('DEBUG', '0') == '1'
-ALLOWED_HOSTS = os.getenv('ALLOWED_HOSTS', 'localhost,127.0.0.1,backend').split(',')
+ALLOWED_HOSTS = [host.strip() for host in os.getenv('ALLOWED_HOSTS', 'localhost,127.0.0.1,backend').split(',') if host.strip()]
 INSTALLED_APPS = ['django.contrib.auth', 'django.contrib.contenttypes', 'rest_framework', 'users', 'classrooms']
 MIDDLEWARE = ['django.middleware.security.SecurityMiddleware', 'django.middleware.common.CommonMiddleware']
 ROOT_URLCONF = 'config.urls'
@@ -33,8 +33,8 @@ TIME_ZONE = 'Asia/Tashkent'
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
 SECURE_CONTENT_TYPE_NOSNIFF = True
-BOT_TOKEN = os.getenv('BOT_TOKEN', '')
-BOT_USERNAME = os.getenv('BOT_USERNAME', '').strip().lstrip('@')
+BOT_TOKEN = os.getenv('BOT_TOKEN', '').strip(" \"'\t\r\n")
+BOT_USERNAME = os.getenv('BOT_USERNAME', '').strip(" \"'@\t\r\n")
 BOT_INTERNAL_SECRET = os.getenv('BOT_INTERNAL_SECRET', '')
 TEACHER_IDS = {int(p) for item in os.getenv('TEACHER_IDS', '').split(',') for p in [item.strip(' "\'\t\r\n')] if p}
 # Demo identities are impossible Telegram user IDs and only enabled locally.

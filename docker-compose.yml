@@ -34,6 +34,11 @@ services:
     image: redis:7-alpine
     command: redis-server --maxmemory 64mb --maxmemory-policy noeviction --appendonly yes
     volumes: [redis-data:/data]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
     mem_limit: 96m
   migrate:
     build: ./backend
@@ -42,6 +47,7 @@ services:
     command: python manage.py migrate --noinput
     depends_on:
       postgres: {condition: service_healthy}
+    mem_limit: 256m
   backend:
     <<: *common
     build: ./backend
@@ -49,14 +55,27 @@ services:
     environment: *production-environment
     depends_on:
       migrate: {condition: service_completed_successfully}
-      redis: {condition: service_started}
-    mem_limit: 320m
+      redis: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; s=socket.create_connection(('127.0.0.1', 8000), 2); s.close()"]
+      interval: 15s
+      timeout: 3s
+      retries: 5
+    tmpfs: ["/tmp:size=256m,mode=1777"]
+    mem_limit: 768m
   bot:
     <<: *common
     build: ./bot
     env_file: .env
     environment: *production-environment
-    depends_on: [backend, redis]
+    depends_on:
+      backend: {condition: service_healthy}
+      redis: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/healthz', timeout=2).read()"]
+      interval: 15s
+      timeout: 3s
+      retries: 5
     mem_limit: 128m
   livekit:
     <<: *common

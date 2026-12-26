@@ -10,7 +10,7 @@ from django.db import transaction
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from django.utils.crypto import salted_hmac,constant_time_compare
-from rest_framework.exceptions import PermissionDenied,ValidationError,NotFound
+from rest_framework.exceptions import APIException,PermissionDenied,ValidationError,NotFound
 from ..models import LessonRoom,RoomInvite,RoomMembership
 from ..permissions import membership
 from users.views import current_bot_username
@@ -33,6 +33,10 @@ def proof_for(invite):
 def serialize(invite,room,key=None):
     payload=f'join_1_{invite.token}_{proof_for(invite)}'
     bot_name=current_bot_username()
+    if not bot_name:
+        error=APIException('Telegram bot username sozlanmagan. BOT_USERNAME ni tekshiring.')
+        error.status_code=503
+        raise error
     result={'token':invite.token,'join_payload':payload,'key_required':bool(invite.key_hash),
             'deep_link':f'https://t.me/{bot_name}?start={payload}',
             'manual_link':f'https://t.me/{bot_name}?start=join_{invite.token}',

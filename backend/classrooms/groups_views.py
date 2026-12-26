@@ -66,6 +66,7 @@ def list_payload(user):
         LessonRoom.objects.filter(
             Q(teacher=user) | Q(memberships__user=user, memberships__kicked=False, memberships__role__in=('teacher', 'admin'))
         )
+        .select_related('group')
         .distinct()
         .only('id', 'title', 'ended_at', 'telegram_chat_id', 'telegram_chat_title', 'created_at', 'group')
         .order_by('-created_at')[:100]

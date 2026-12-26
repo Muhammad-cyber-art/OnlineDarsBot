@@ -9,7 +9,7 @@ from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 from .models import LessonRoom, RoomMembership, SpeakingRequest, ChatMessage
 from .permissions import membership
-from .services import activity, livekit
+from .services import activity, groups, livekit
 
 PAGE_SIZE = 50
 MAX_MESSAGES = 1000
@@ -52,20 +52,36 @@ def _unread_summary(room, member):
     return latest, unread_count
 
 
+def _active_floor_members(room):
+    return list(
+        RoomMembership.objects.filter(room=room, on_floor=True, kicked=False, user__is_active=True)
+        .select_related('user')
+        .order_by('id')
+    )
+
+
 def snapshot(room, member):
     hands = list(queue(room)[:MAX_HANDS])
     latest, unread_count = _unread_summary(room, member)
-    floor = (
-        RoomMembership.objects.filter(room=room, user_id=room.floor_user_id, kicked=False, user__is_active=True)
-        .select_related('user')
-        .first()
-        if room.floor_user_id
-        else None
-    )
+    speakers = _active_floor_members(room)
+    floor = next((m for m in speakers if m.user_id == room.floor_user_id), None)
+    if floor is None and room.floor_user_id:
+        floor = (
+            RoomMembership.objects.filter(room=room, user_id=room.floor_user_id, kicked=False, user__is_active=True)
+            .select_related('user')
+            .first()
+        )
+        if floor and not any(m.user_id == floor.user_id for m in speakers):
+            speakers.insert(0, floor)
+    if floor is None and speakers:
+        floor = speakers[0]
+    on_floor_ids = {m.user_id for m in speakers}
     return {'version': room.interaction_version, 'ended': bool(room.ended_at),
             'me': {'role': member.role, 'can_mic': member.can_mic, 'can_screen': member.can_screen, 'can_camera': member.can_camera},
             'queue': [{'user_id': hand.user_id, 'name': hand.user.display_name, 'raised_at': hand.created_at} for hand in hands],
             'floor': {'user_id': floor.user_id, 'name': floor.user.display_name} if floor else None,
+            'speakers': [{'user_id': item.user_id, 'name': item.user.display_name, 'role': item.role} for item in speakers],
+            'has_floor': member.user_id in on_floor_ids,
             'my_position': next((i + 1 for i, hand in enumerate(hands) if hand.user_id == member.user_id), None),
             'can_manage': member.role in ('teacher', 'admin'), 'can_raise': member.role != 'teacher' and not room.ended_at,
             'latest_id': latest, 'last_read_id': member.last_read_message_id,
@@ -84,7 +100,7 @@ class HandSerializer(serializers.Serializer):
 
 
 class QueueSerializer(serializers.Serializer):
-    action = serializers.ChoiceField(choices=['next', 'finish', 'dismiss', 'clear'])
+    action = serializers.ChoiceField(choices=['next', 'grant', 'finish', 'dismiss', 'clear'])
     user_id = serializers.IntegerField(min_value=1, max_value=2**63 - 1, required=False)
 
 
@@ -107,8 +123,10 @@ class ActivityView(APIView):
     throttle_scope = 'activity_read'
 
     def get(self, request, room_id):
-        room = get_object_or_404(LessonRoom, pk=room_id)
+        room = get_object_or_404(LessonRoom.objects.select_related('group'), pk=room_id)
         member = membership(room, request.user)
+        if not room.ended_at:
+            groups.verify_group_membership(room, request.user)
         since = request.query_params.get('since_version')
         if since is not None:
             try:
@@ -136,13 +154,14 @@ class HandView(APIView):
     def post(self, request, room_id):
         data = validate(HandSerializer, request.data)
         with transaction.atomic():
-            room = get_object_or_404(LessonRoom.objects.select_for_update(), pk=room_id)
+            room = get_object_or_404(LessonRoom.objects.select_for_update().select_related('group'), pk=room_id)
             member = membership(room, request.user)
             active(room)
+            groups.verify_group_membership(room, request.user)
             if member.role == 'teacher':
                 raise PermissionDenied('O‘qituvchi navbatni boshqaradi.')
             if data['raised']:
-                if room.floor_user_id == member.user_id:
+                if member.on_floor or room.floor_user_id == member.user_id:
                     raise ValidationError('Hozir so‘z sizda. Qayta navbatga turish shart emas.')
                 if queue(room).count() >= MAX_HANDS and not SpeakingRequest.objects.filter(room=room, user=request.user).exists():
                     raise ValidationError('Navbat to‘lgan. Birozdan keyin urinib ko‘ring.')
@@ -171,32 +190,67 @@ class QueueView(APIView):
             member = membership(room, request.user, manage=True)
             active(room)
             action = data['action']
-            if action == 'next':
+            if action == 'grant':
+                if 'user_id' not in data:
+                    raise ValidationError({'user_id': 'Qatnashchini tanlang.'})
+                target = get_object_or_404(
+                    RoomMembership.objects.select_related('room', 'user'),
+                    room=room,
+                    user_id=data['user_id'],
+                    kicked=False,
+                    user__is_active=True,
+                )
+                granted_temp = not target.can_mic and target.role == 'student'
+                if not target.can_mic:
+                    target.can_mic = True
+                    sync(target)
+                target.on_floor = True
+                if granted_temp:
+                    target.floor_granted_mic = True
+                target.save(update_fields=['can_mic', 'on_floor', 'floor_granted_mic'])
+                SpeakingRequest.objects.filter(room=room, user_id=target.user_id).delete()
+                if not room.floor_user_id:
+                    room.floor_user_id = target.user_id
+                    room.floor_granted_mic = granted_temp
+                    room.save(update_fields=['floor_user', 'floor_granted_mic'])
+            elif action == 'next':
                 if room.floor_user_id and RoomMembership.objects.filter(room=room, user_id=room.floor_user_id, kicked=False, user__is_active=True).exists():
                     raise ValidationError('Avval hozirgi qatnashchining so‘zini yakunlang.')
                 hand = queue(room).first()
                 if not hand:
                     raise ValidationError('Navbat hozir bo‘sh.')
                 target = RoomMembership.objects.select_related('room', 'user').get(room=room, user_id=hand.user_id)
-                room.floor_granted_mic = not target.can_mic and target.role == 'student'
+                granted_temp = not target.can_mic and target.role == 'student'
+                room.floor_granted_mic = granted_temp
                 if not target.can_mic:
                     target.can_mic = True
                     sync(target)
-                    target.save(update_fields=['can_mic'])
+                target.on_floor = True
+                target.floor_granted_mic = granted_temp
+                target.save(update_fields=['can_mic', 'on_floor', 'floor_granted_mic'])
                 room.floor_user_id = target.user_id
                 room.save(update_fields=['floor_user', 'floor_granted_mic'])
                 hand.delete()
             elif action == 'finish':
-                if room.floor_user_id and data.get('user_id') != room.floor_user_id:
+                target_id = data.get('user_id')
+                if target_id is None:
                     raise ValidationError('So‘z navbati yangilangan. Ro‘yxatni tekshirib qayta urinib ko‘ring.')
-                target = RoomMembership.objects.filter(room=room, user_id=room.floor_user_id, kicked=False).select_related('room', 'user').first()
-                if target and room.floor_granted_mic and target.role == 'student':
+                target = RoomMembership.objects.filter(room=room, user_id=target_id, kicked=False).select_related('room', 'user').first()
+                is_legacy_match = room.floor_user_id == target_id
+                if not target or (not target.on_floor and not is_legacy_match):
+                    raise ValidationError('So‘z navbati yangilangan. Ro‘yxatni tekshirib qayta urinib ko‘ring.')
+                revoke_mic = (target.floor_granted_mic or (is_legacy_match and room.floor_granted_mic)) and target.role == 'student'
+                if revoke_mic:
                     target.can_mic = False
                     sync(target)
-                    target.save(update_fields=['can_mic'])
-                room.floor_user = None
-                room.floor_granted_mic = False
-                room.save(update_fields=['floor_user', 'floor_granted_mic'])
+                target.on_floor = False
+                target.floor_granted_mic = False
+                target.save(update_fields=['can_mic', 'on_floor', 'floor_granted_mic'])
+                if is_legacy_match:
+                    room.floor_user = None
+                    room.floor_granted_mic = False
+                    room.save(update_fields=['floor_user', 'floor_granted_mic'])
+                    activity.sync_legacy_floor(room)
             elif action == 'dismiss':
                 if 'user_id' not in data:
                     raise ValidationError({'user_id': 'Qatnashchini tanlang.'})
@@ -215,8 +269,10 @@ class ChatView(APIView):
         return super().get_throttles()
 
     def get(self, request, room_id):
-        room = get_object_or_404(LessonRoom, pk=room_id)
+        room = get_object_or_404(LessonRoom.objects.select_related('group'), pk=room_id)
         membership(room, request.user)
+        if not room.ended_at:
+            groups.verify_group_membership(room, request.user)
         before = validate(CursorSerializer, {'through_id': request.query_params.get('before', 0)})['through_id']
         response = Response(page(room, before or None))
         response['Cache-Control'] = 'no-store'
@@ -225,9 +281,10 @@ class ChatView(APIView):
     def post(self, request, room_id):
         data = validate(MessageSerializer, request.data)
         with transaction.atomic():
-            room = get_object_or_404(LessonRoom.objects.select_for_update(), pk=room_id)
+            room = get_object_or_404(LessonRoom.objects.select_for_update().select_related('group'), pk=room_id)
             membership(room, request.user)
             active(room)
+            groups.verify_group_membership(room, request.user)
             message = ChatMessage.objects.filter(room=room, sender=request.user, client_id=data['client_id']).first()
             created = message is None
             if message:
@@ -245,8 +302,10 @@ class ChatView(APIView):
 class ReadChatView(APIView):
     def post(self, request, room_id):
         through = validate(CursorSerializer, request.data)['through_id']
-        room = get_object_or_404(LessonRoom, pk=room_id)
+        room = get_object_or_404(LessonRoom.objects.select_related('group'), pk=room_id)
         member = membership(room, request.user)
+        if not room.ended_at:
+            groups.verify_group_membership(room, request.user)
         if through > member.last_read_message_id:
             if not room.chat_messages.filter(pk=through).exists():
                 raise ValidationError('Bu xabar shu xonada topilmadi.')

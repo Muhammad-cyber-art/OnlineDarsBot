@@ -5,7 +5,7 @@ from django.core.cache import cache
 from django.contrib.auth import get_user_model
 from django.db import transaction
 from django.shortcuts import get_object_or_404
-from rest_framework.exceptions import PermissionDenied, ValidationError
+from rest_framework.exceptions import APIException, PermissionDenied, ValidationError
 from ..models import LessonRoom
 from ..permissions import membership
 from .groups import bind_group
@@ -25,13 +25,18 @@ def authorize(room,actor,kind):
 
 def create(room,actor,kind):
     authorize(room,actor,kind)
+    bot_name=current_bot_username()
+    if not bot_name:
+        error=APIException('Telegram bot username sozlanmagan. BOT_USERNAME ni tekshiring.')
+        error.status_code=503
+        raise error
     token=secrets.token_urlsafe(24)
     context={'actor':actor.pk,'room':str(room.pk),'kind':kind,'request_id':secrets.randbelow(2**31-1)+1,'status':'pending'}
     previous=cache.get(latest_key(room.pk,actor.pk))
     if previous:cache.delete(key(previous))
     cache.set(key(token),context,TTL)
     cache.set(latest_key(room.pk,actor.pk),token,TTL)
-    return {'token':token,'deep_link':f'https://t.me/{current_bot_username()}?start=pick_{token}','expires_in':TTL,**public(context)}
+    return {'token':token,'deep_link':f'https://t.me/{bot_name}?start=pick_{token}','expires_in':TTL,**public(context)}
 
 def context_for(token,actor,room_id=None):
     context=cache.get(key(token))

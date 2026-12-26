@@ -7,14 +7,47 @@ async def _bot_id(bot):
     return (await bot.get_me(request_timeout=15)).id
 
 
-async def send_personal_recording(path, telegram_id, caption, filename):
+async def send_personal_recording(
+    path,
+    telegram_id,
+    caption,
+    filename,
+    kind='document',
+    duration=None,
+    title=None,
+    width=None,
+    height=None,
+):
+    input_file = FSInputFile(path, filename=filename)
+    clean_caption = (caption or '')[:1024]
     async with Bot(settings.BOT_TOKEN) as bot:
-        await bot.send_document(
-            telegram_id,
-            FSInputFile(path, filename=filename),
-            caption=caption[:1024],
-            request_timeout=180,
-        )
+        if kind == 'audio':
+            await bot.send_audio(
+                telegram_id,
+                input_file,
+                caption=clean_caption,
+                title=(title or '')[:64] or None,
+                duration=int(duration) if duration else None,
+                request_timeout=180,
+            )
+        elif kind == 'video':
+            await bot.send_video(
+                telegram_id,
+                input_file,
+                caption=clean_caption,
+                duration=int(duration) if duration else None,
+                width=int(width) if width else None,
+                height=int(height) if height else None,
+                supports_streaming=True,
+                request_timeout=180,
+            )
+        else:
+            await bot.send_document(
+                telegram_id,
+                input_file,
+                caption=clean_caption,
+                request_timeout=180,
+            )
 async def verify_group(chat_id, telegram_id):
     async with Bot(settings.BOT_TOKEN) as bot:
         member = await bot.get_chat_member(chat_id, telegram_id)

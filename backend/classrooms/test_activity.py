@@ -268,3 +268,33 @@ class ActivityTests(TestCase):
         self.assertNotIn('unchanged', changed)
         self.assertGreater(changed['version'], version)
         self.assertEqual(len(changed['queue']), 1)
+
+    @patch('classrooms.activity.livekit.sync_member', new_callable=AsyncMock)
+    def test_parallel_speakers_grant_does_not_mute_previous_speaker_and_finish_is_scoped(self, sync):
+        third = User.objects.create(username='activity-third', telegram_id=1005, display_name='Jasur')
+        RoomMembership.objects.create(room=self.room, user=third)
+
+        self.raise_hand(self.student)
+        self.raise_hand(self.other)
+        self.raise_hand(third)
+
+        # Grant floor to all three students concurrently without closing earlier mics.
+        r1 = self.moderate('grant', user_id=self.student.pk)
+        r2 = self.moderate('grant', user_id=self.other.pk)
+        r3 = self.moderate('grant', user_id=third.pk)
+        self.assertEqual(r1.status_code, 200)
+        self.assertEqual(r2.status_code, 200)
+        self.assertEqual(r3.status_code, 200)
+        self.assertEqual(len(r3.data['speakers']), 3)
+        for user in (self.student, self.other, third):
+            member = RoomMembership.objects.get(room=self.room, user=user)
+            self.assertTrue(member.can_mic)
+            self.assertTrue(member.on_floor)
+
+        # Finishing the second speaker must leave the first and third microphones active.
+        done = self.moderate('finish', user_id=self.other.pk)
+        self.assertEqual(done.status_code, 200)
+        self.assertTrue(RoomMembership.objects.get(room=self.room, user=self.student).can_mic)
+        self.assertFalse(RoomMembership.objects.get(room=self.room, user=self.other).can_mic)
+        self.assertTrue(RoomMembership.objects.get(room=self.room, user=third).can_mic)
+        self.assertEqual({s['user_id'] for s in done.data['speakers']}, {self.student.pk, third.pk})

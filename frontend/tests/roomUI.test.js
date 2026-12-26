@@ -24,11 +24,12 @@ await build({stdin:{contents:`
  import {QueuePanel,ChatPanel} from './src/room/InteractionDrawer.jsx';
  import HandNotificationStack from './src/room/HandNotificationStack.jsx';
  import Classroom from './src/Classroom.jsx';
+ import TeacherParticipantsDrawer from './src/room/TeacherParticipantsDrawer.jsx';
  import Icon from './src/ui/Icon.jsx';
  import {nextExpandedId} from './src/room/useTileFullscreen.js';
  import {RoomContext} from '@livekit/components-react';
  import {Room} from 'livekit-client';
- const components={RoomHeader,ActiveSpeakerCard,ParticipantList,BottomNavigation,Classroom,ScreenShareButton,AppShell,ConfirmationModal,QueuePanel,ChatPanel,HandNotificationStack,Icon};
+ const components={RoomHeader,ActiveSpeakerCard,ParticipantList,BottomNavigation,Classroom,ScreenShareButton,TeacherParticipantsDrawer,AppShell,ConfirmationModal,QueuePanel,ChatPanel,HandNotificationStack,Icon};
  export {nextExpandedId};
  export function render(name,props){
   const element=React.createElement(components[name],props);
@@ -71,7 +72,7 @@ test('complete disconnected classroom renders existing media and management inte
  assert.match(html,/Frontend lesson/);assert.match(html,/Dars ekrani/);
  assert.match(html,/Boshqaruv/);assert.doesNotMatch(html,/Darsni tugatish/);
  assert.match(html,/Navbat yuklanmoqda/);assert.match(html,/Onlayn soni aniqlanmagan/);
- assert.match(html,/class="screen-share-button"[^>]*disabled/);
+ assert.match(html,/class="screen-share-button[^"]*"[^>]*disabled/);
  assert.match(html,/Ekran ulashish/);
 });
 
@@ -172,8 +173,10 @@ test('fullscreen controls and styles exist for both screen share and camera tile
  const {nextExpandedId}=await import(pathToFileURL(path.join(dir,'render.mjs')).href);
  assert.equal(nextExpandedId('sid-1',['sid-1','sid-2']),'sid-1');
  assert.equal(nextExpandedId('sid-1',['sid-2']),null);
- assert.match(render('Icon',{name:'maximize'}),/<path d="M15 3h6v6/);
- assert.match(render('Icon',{name:'minimize'}),/<path d="M4 14h6v6/);
+ assert.match(render('Icon',{name:'maximize'}),/class="[^"]*lucide-maximize-2[^"]*icon/);
+ assert.match(render('Icon',{name:'minimize'}),/class="[^"]*lucide-minimize-2[^"]*icon/);
+ assert.match(render('Icon',{name:'pause'}),/class="[^"]*lucide-pause[^"]*icon/);
+ assert.match(render('Icon',{name:'play'}),/class="[^"]*lucide-play[^"]*icon/);
  for(const src of ['../src/ScreenStage.jsx','../src/CameraPanel.jsx']){
   const code=await readFile(new URL(src,import.meta.url),'utf8');
   assert.match(code,/tile-fullscreen-btn/);
@@ -193,4 +196,46 @@ test('recording is always manual and available without active screen sharing',as
  assert.doesNotMatch(shareFn,/stopRecording/);
  assert.doesNotMatch(classroomCode,/isScreenShareEnabled&&<div className="recording-controls">/);
  assert.match(classroomCode,/\{managed&&!detail\.ended&&\(connected\|\|recording\)&&<div className="recording-controls">/);
+});
+
+test('multiple concurrent speakers are displayed cleanly in ActiveSpeakerCard and QueuePanel',()=>{
+ const speakers=[
+  {identity:'1',name:'Ali',metadata:'{"role":"student"}',isSpeaking:true,audioLevel:0.4},
+  {identity:'2',name:'Vali',metadata:'{"role":"student"}',isSpeaking:true,audioLevel:0.5},
+  {identity:'3',name:'Aziza',metadata:'{"role":"student"}',isSpeaking:true,audioLevel:0.6},
+ ];
+ const card=render('ActiveSpeakerCard',{connected:true,speaker:speakers[0],speakers,members:[]});
+ assert.match(card,/Ali, Vali, Aziza gapiryapti/);
+ assert.match(card,/3 ta ishtirokchi bir vaqtda gaplashmoqda/);
+ const queueHtml=render('QueuePanel',{
+  state:{
+   ...interaction,
+   can_manage:true,
+   can_raise:false,
+   speakers:[{user_id:10,name:'Ali'},{user_id:11,name:'Vali'}],
+  },
+  user:{id:1},
+ });
+ assert.match(queueHtml,/So‘z berish/);
+ assert.match(queueHtml,/Ali/);
+ assert.match(queueHtml,/Vali/);
+ assert.doesNotMatch(queueHtml,/disabled=""[^>]*>.*Navbatdagiga so‘z berish/);
+});
+
+test('stage media dock renders 3 icon-only buttons in one row and teacher drawer exposes icon moderation controls',async()=>{
+ const html=render('Classroom',{initial:{id:'test-room',title:'Frontend lesson',role:'teacher',can_camera:true,members:[{id:1,name:'Teacher',role:'teacher'},{id:2,name:'Aziza',role:'student',can_mic:true,can_screen:false}],removed_members:[],media:{available:true},ended:false},user:{id:1},busy:false,run:()=>{},setError:()=>{},notice:()=>{}});
+ const dockMatch=html.match(/<div class="stage-media-dock"[^>]*>(.*?)<\/div>/s);
+ assert.ok(dockMatch,'stage-media-dock must exist below the screen');
+ assert.equal((dockMatch[1].match(/<button\b/g)||[]).length,3);
+ assert.doesNotMatch(dockMatch[1],/>[A-Za-zÀ-ž]+</,'media dock buttons must be icon-only with no visible text');
+ const drawer=render('TeacherParticipantsDrawer',{
+  detail:{role:'teacher',ended:false,members:[{id:1,name:'Teacher',role:'teacher'},{id:2,name:'Aziza',role:'student',can_mic:true,can_screen:false}]},
+  user:{id:1},byIdentity:new Map([['2',{isSpeaking:false}]]),connected:true,busy:false,run:()=>{},onAction:()=>{},onMuteAll:()=>{},
+ });
+ assert.match(drawer,/teacher-edge-handle/);
+ assert.match(drawer,/teacher-participants-drawer/);
+ assert.match(drawer,/Aziza/);
+ assert.match(drawer,/member-icon-btn/);
+ const roomCss=await readFile(new URL('../src/styles/room.css',import.meta.url),'utf8');
+ assert.match(roomCss,/\.connect-cta\s*\{[^}]*#F97316/s);
 });

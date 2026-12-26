@@ -11,6 +11,7 @@ export default function useLiveRoster(room,connected){
  },[room]);
  const participants=connected?[room.localParticipant,...room.remoteParticipants.values()]:[];
  const byIdentity=new Map(participants.map(participant=>[participant.identity,participant]));
- const speaker=connected?room.activeSpeakers.find(participant=>participant.isSpeaking&&participant.isMicrophoneEnabled):null;
- return {byIdentity,speaker,onlineCount:connected?participants.length:null};
+ const speakers=connected?room.activeSpeakers.filter(participant=>participant.isSpeaking&&participant.isMicrophoneEnabled):[];
+ const speaker=speakers[0]||null;
+ return {byIdentity,speaker,speakers,onlineCount:connected?participants.length:null};
 }

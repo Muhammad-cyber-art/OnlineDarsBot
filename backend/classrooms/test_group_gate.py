@@ -98,6 +98,9 @@ class GroupMembershipGateTests(TestCase):
 
         with patch('classrooms.services.groups.check_group_member', new_callable=AsyncMock, return_value=False):
             self.assertEqual(self.client.get(f'/api/rooms/{self.room.pk}').status_code, 403)
+            self.assertEqual(self.client.get(f'/api/rooms/{self.room.pk}/activity').status_code, 403)
+            self.assertEqual(self.client.post(f'/api/rooms/{self.room.pk}/hand', {'raised': True}, format='json').status_code, 403)
+            self.assertEqual(self.client.get(f'/api/rooms/{self.room.pk}/chat').status_code, 403)
             token_denied = self.client.post(f'/api/rooms/{self.room.pk}/token', secure=True)
             self.assertEqual(token_denied.status_code, 403)
             self.assertEqual(token_denied.data['code'], 'group_membership_required')

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {Track} from 'livekit-client';
-import {canPublishSource,publishScreen,toggleMicrophone,chooseScreenAudio,playbackVolume,recordAudioAllowed} from '../src/mediaPolicy.js';
+import {canPublishSource,publishScreen,toggleMicrophone,chooseScreenAudio,playbackVolume,multiSpeakerGain,recordAudioAllowed} from '../src/mediaPolicy.js';
 const permissions=sources=>({canPublish:true,canPublishSources:sources.map(Track.sourceToProto)});
 test('screen-only admin publishes screen audio without trying to enable a denied microphone',async()=>{
  const calls=[];const admin={permissions:permissions([Track.Source.ScreenShare,Track.Source.ScreenShareAudio]),
@@ -51,4 +51,18 @@ test('recordings accept their own screen audio and room microphones, excluding o
  assert.equal(recordAudioAllowed({source:Track.Source.ScreenShareAudio},false),false);
  assert.equal(recordAudioAllowed({source:Track.Source.ScreenShareAudio},true),true);
  assert.equal(recordAudioAllowed({source:Track.Source.Microphone},false),true);
+});
+
+test('multi-speaker gain gently normalizes 3-4+ concurrent microphones without muting anyone',()=>{
+ assert.equal(multiSpeakerGain(1),1);
+ assert.equal(multiSpeakerGain(2),0.9);
+ assert.equal(multiSpeakerGain(3),0.82);
+ assert.equal(multiSpeakerGain(4),0.75);
+ assert.equal(multiSpeakerGain(6),0.75);
+ const s1=ref('s1','student',Track.Source.Microphone);
+ const s2=ref('s2','student',Track.Source.Microphone);
+ const s3=ref('s3','student',Track.Source.Microphone);
+ const volumes=[s1,s2,s3].map(item=>playbackVolume(item,null,3));
+ assert.deepEqual(volumes,[0.82,0.82,0.82]);
+ assert.equal(playbackVolume(ref('teacher','teacher',Track.Source.ScreenShareAudio),'teacher',3),0.85);
 });

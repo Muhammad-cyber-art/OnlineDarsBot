@@ -5,7 +5,8 @@ const validId=id=>typeof id==='string'&&/^[A-Za-z0-9-]{1,80}$/.test(id);
 export function recordingMetadata(item){
  return {id:item.id,roomId:item.roomId,created:item.created,size:item.blob?.size??item.size??0,
   storage:item.storage||'legacy',state:item.state||'ready',mime:item.mime||item.blob?.type||'video/webm',
-  chunks:item.chunks||0,durationMs:item.durationMs||0,sessionId:item.sessionId||'',sessionCreated:item.sessionCreated??item.created,part:item.part||1};
+  chunks:item.chunks||0,durationMs:item.durationMs||0,mediaMode:item.mediaMode||'',
+  sessionId:item.sessionId||'',sessionCreated:item.sessionCreated??item.created,part:item.part||1};
 }
 function openDatabase(){
  if(!database)database=new Promise((resolve,reject)=>{
@@ -143,11 +144,11 @@ export async function createRecordingStore(item,{diskFactory,preferDisk=true}={}
     Object.assign(metadata,next);
    }
   },
-  async finish({failed=false,durationMs=0,discardIfEmpty=false}={}){
+  async finish({failed=false,durationMs=0,discardIfEmpty=false,mediaMode}={}){
    if(closed)return;closed=true;let closeError;
    try{await disk?.close();}catch(error){closeError=error;}
    finally{active.delete(item.id);}
-   const next={...metadata,state:failed||closeError?'interrupted':'ready',durationMs};
+   const next={...metadata,state:failed||closeError?'interrupted':'ready',durationMs,...(mediaMode?{mediaMode}:{})};
    await putMetadata(next);if(closeError)throw closeError;
    if(discardIfEmpty&&metadata.size===0){await removeSegment(item.id);return null;}return next;
   }

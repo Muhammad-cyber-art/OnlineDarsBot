@@ -12,6 +12,7 @@ from .telegram import check_group_member, group_details, inspect_group, send_gro
 log = logging.getLogger(__name__)
 ACTIVE_BOT_STATUSES = ('administrator', 'member', 'restricted')
 GROUP_MEMBER_CACHE_TTL = 90
+GROUP_MEMBER_NEGATIVE_CACHE_TTL = 15
 
 
 def member_cache_key(chat_id, telegram_id):
@@ -62,7 +63,7 @@ def verify_group_membership(room, actor):
         error = APIException('Telegram guruhi a’zoligini tekshirib bo‘lmadi. Birozdan keyin qayta urinib ko‘ring.')
         error.status_code = 503
         raise error from None
-    cache.set(key, bool(allowed), GROUP_MEMBER_CACHE_TTL)
+    cache.set(key, bool(allowed), GROUP_MEMBER_CACHE_TTL if allowed else GROUP_MEMBER_NEGATIVE_CACHE_TTL)
     if not allowed:
         raise GroupMembershipRequired(group_title, invite_link)
 
@@ -77,7 +78,8 @@ def sync_from_bot(chat_id, title='', chat_type='group', bot_status='member', act
             'bot_status': bot_status[:20],
             'is_active': active,
         }
-        if actor_telegram_id and actor_telegram_id > 0:
+        existing = TelegramGroup.objects.filter(chat_id=chat_id).only('added_by_telegram_id').first()
+        if actor_telegram_id and actor_telegram_id > 0 and (not existing or existing.added_by_telegram_id is None):
             defaults['added_by_telegram_id'] = actor_telegram_id
         if member_count is not None:
             defaults['member_count'] = member_count

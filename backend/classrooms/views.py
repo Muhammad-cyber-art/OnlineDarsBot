@@ -158,11 +158,14 @@ class MuteAllView(APIView):
                 for target in targets:
                     target.can_mic = False
                 async_to_sync(livekit.sync_members)(targets)
-                RoomMembership.objects.filter(pk__in=[target.pk for target in targets]).update(can_mic=False)
+                RoomMembership.objects.filter(pk__in=[target.pk for target in targets]).update(
+                    can_mic=False, on_floor=False, floor_granted_mic=False
+                )
                 if room.floor_user_id and any(target.user_id == room.floor_user_id for target in targets):
                     room.floor_user = None
                     room.floor_granted_mic = False
                     room.save(update_fields=['floor_user', 'floor_granted_mic'])
+                    activity.sync_legacy_floor(room)
                 activity.changed(room)
         return Response({'ok': True, 'muted': len(targets)})
 

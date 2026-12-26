@@ -31,10 +31,10 @@ function fixture({failWrite=false,failFinish=false,failStart=false,maxPendingByt
  const env={isSecureContext:true,navigator:{mediaDevices:{getDisplayMedia(){}}},MediaRecorder:Recorder,AudioContext:Context,MediaStream:Stream};
  const storeFactory=async metadata=>{const chunks=[];return ({
   async append(blob){if(failWrite)throw new Error('disk quota');appended.push(blob);chunks.push(blob);},
-  async finish({failed,durationMs,discardIfEmpty}){
+  async finish({failed,durationMs,discardIfEmpty,mediaMode}){
    finishCalls++;if(failFinish)throw new Error('disk close failed');
    if(discardIfEmpty&&!chunks.length)return;
-   saved.push({...metadata,state:failed?'interrupted':'ready',durationMs,blob:new Blob(chunks,{type:metadata.mime})});
+   saved.push({...metadata,state:failed?'interrupted':'ready',durationMs,...(mediaMode?{mediaMode}:{}),blob:new Blob(chunks,{type:metadata.mime})});
   }
  });};
  const capture=new LocalRecorder(room,'room-id',value=>{notified++;events.push(value);},error=>errors.push(error),{env,storeFactory,maxPendingBytes,maxPartBytes});
@@ -266,4 +266,113 @@ test('compositor tracks active screens, cameras and audio-only state cleanly',()
  compositor.stop();
  assert.equal(intervals[0].cleared,true);
  assert.equal(compTrack.stopped,true);
+});
+
+test('mediaMode tracks audio-only, video-only, and audio-upgraded-to-both recordings',async()=>{
+ // 1. Audio-only room recording -> mediaMode: 'audio'
+ const f1=fixture();
+ const c1=new LocalRecorder(f1.room,'r1',()=>{},err=>f1.errors.push(err),{env:f1.env,storeFactory:f1.storeFactory});
+ await c1.start();
+ f1.Recorder.instances[0].emit(new Blob(['audio-only']));
+ await c1.stop();
+ assert.equal(f1.saved[0].mediaMode,'audio');
+
+ // 2. Started with active camera -> mediaMode: 'video'
+ const f2=fixture();
+ f2.room.localParticipant.videoTrackPublications=new Map([
+  ['cam',{source:Track.Source.Camera,isMuted:false,track:{source:Track.Source.Camera,mediaStreamTrack:{id:'c1',kind:'video',readyState:'live'}}}],
+ ]);
+ const c2=new LocalRecorder(f2.room,'r2',()=>{},err=>f2.errors.push(err),{env:f2.env,storeFactory:f2.storeFactory});
+ await c2.start();
+ f2.Recorder.instances[0].emit(new Blob(['video-start']));
+ await c2.stop();
+ assert.equal(f2.saved[0].mediaMode,'video');
+
+ // 3. Started audio-only, then screen/camera enabled mid-lesson -> mediaMode: 'both'
+ const f3=fixture();
+ f3.room.localParticipant.videoTrackPublications=new Map();
+ const c3=new LocalRecorder(f3.room,'r3',()=>{},err=>f3.errors.push(err),{env:f3.env,storeFactory:f3.storeFactory});
+ await c3.start();
+ f3.room.localParticipant.videoTrackPublications.set('scr',{
+  source:Track.Source.ScreenShare,isMuted:false,
+  track:{source:Track.Source.ScreenShare,mediaStreamTrack:{id:'s1',kind:'video',readyState:'live'}},
+ });
+ f3.room.emit(RoomEvent.LocalTrackPublished,{});
+ f3.Recorder.instances[0].emit(new Blob(['mixed']));
+ await c3.stop();
+ assert.equal(f3.saved[0].mediaMode,'both');
+ assert.deepEqual(f1.errors,[]);
+ assert.deepEqual(f2.errors,[]);
+ assert.deepEqual(f3.errors,[]);
+});
+
+test('part rotation works when screenTrack is null (room recording mode)',async()=>{
+ const f=fixture();
+ const compTrack={id:'comp-rot',kind:'video',readyState:'live',stop(){}};
+ const capture=new LocalRecorder(f.room,'r-rot',()=>{},err=>f.errors.push(err),{
+  env:f.env,storeFactory:f.storeFactory,maxPartBytes:5,
+  compositorFactory:()=>({track:compTrack,sync(){},stop(){}}),
+ });
+ await capture.start();
+ f.Recorder.instances[0].emit(new Blob(['123456']));
+ await capture.rotation;
+ f.Recorder.instances[1].emit(new Blob(['789']));
+ await capture.stop();
+ assert.deepEqual(f.errors,[]);
+ assert.equal(f.saved.length,2);
+ assert.equal(f.saved[0].part,1);
+ assert.equal(f.saved[1].part,2);
+});
+
+test('pause and resume keep one recording session and exclude paused time from durationMs',async()=>{
+ const f=fixture();
+ let pausedCalls=0,resumedCalls=0;
+ const origStart=f.Recorder.prototype.start;
+ f.Recorder.prototype.pause=function(){assert.equal(this.state,'recording');this.state='paused';pausedCalls++;};
+ f.Recorder.prototype.resume=function(){assert.equal(this.state,'paused');this.state='recording';resumedCalls++;};
+ try{
+  await f.capture.start(f.screen);
+  f.Recorder.instances[0].emit(new Blob(['part-a']));
+  assert.equal(f.capture.pause(),true);
+  assert.equal(f.capture.paused,true);
+  assert.equal(f.capture.pause(),false);
+  assert.equal(pausedCalls,1);
+  assert.equal(f.events.at(-1).paused,true);
+  await new Promise(resolve=>setTimeout(resolve,80));
+  assert.equal(f.capture.resume(),true);
+  assert.equal(f.capture.paused,false);
+  assert.equal(f.capture.resume(),false);
+  assert.equal(resumedCalls,1);
+  assert.equal(f.events.at(-1).paused,false);
+  f.Recorder.instances[0].emit(new Blob(['part-b']));
+  await f.capture.stop();
+  assert.equal(f.saved.length,1);
+  assert.equal(await f.saved[0].blob.text(),'part-apart-btail');
+  assert.ok(f.saved[0].durationMs<60);
+  assert.deepEqual(f.errors,[]);
+ }finally{
+  f.Recorder.prototype.start=origStart;
+  delete f.Recorder.prototype.pause;
+  delete f.Recorder.prototype.resume;
+ }
+});
+
+test('stopping while paused finalizes the recording cleanly',async()=>{
+ const f=fixture();
+ f.Recorder.prototype.pause=function(){this.state='paused';};
+ f.Recorder.prototype.resume=function(){this.state='recording';};
+ try{
+  await f.capture.start(f.screen);
+  f.Recorder.instances[0].emit(new Blob(['before-pause']));
+  assert.equal(f.capture.pause(),true);
+  await new Promise(resolve=>setTimeout(resolve,40));
+  await f.capture.stop();
+  assert.equal(f.capture.paused,false);
+  assert.equal(f.saved.length,1);
+  assert.equal(await f.saved[0].blob.text(),'before-pausetail');
+  assert.deepEqual(f.errors,[]);
+ }finally{
+  delete f.Recorder.prototype.pause;
+  delete f.Recorder.prototype.resume;
+ }
 });

@@ -28,6 +28,8 @@ class RoomMembership(models.Model):
     can_screen = models.BooleanField(default=False)
     can_camera = models.BooleanField(default=False)
     kicked = models.BooleanField(default=False)
+    on_floor = models.BooleanField(default=False)
+    floor_granted_mic = models.BooleanField(default=False)
     last_read_message_id = models.PositiveBigIntegerField(default=0)
     class Meta:
         constraints = [models.UniqueConstraint(fields=['room', 'user'], name='unique_room_user')]

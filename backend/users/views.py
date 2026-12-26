@@ -92,15 +92,26 @@ class MeView(APIView):
         return Response({'user': {'id': user.pk, 'name': user.display_name, 'is_teacher': user.can_create_rooms}})
 
 
+def _clean_bot_username(value):
+    return str(value or '').strip(" \"'@\t\r\n")
+
+
 def _bot_token_hash():
     return hashlib.sha256(settings.BOT_TOKEN.encode()).hexdigest()[:16] if settings.BOT_TOKEN else ''
 
 
 def current_bot_username():
+    env_username = _clean_bot_username(settings.BOT_USERNAME)
     entry = cache.get('runtime:bot_username')
-    if isinstance(entry, dict) and entry.get('token_hash') == _bot_token_hash() and entry.get('username'):
-        return str(entry['username']).strip().lstrip('@')
-    return (settings.BOT_USERNAME or '').strip().lstrip('@')
+    if (
+        isinstance(entry, dict)
+        and entry.get('token_hash') == _bot_token_hash()
+        and 'env_username' in entry
+        and entry.get('env_username') == env_username
+        and entry.get('username')
+    ):
+        return _clean_bot_username(entry['username'])
+    return env_username
 
 
 class BotInfoView(APIView):
@@ -111,8 +122,16 @@ class BotInfoView(APIView):
     def post(self, request):
         if not settings.BOT_INTERNAL_SECRET or not secrets.compare_digest(request.headers.get('X-Bot-Secret', ''), settings.BOT_INTERNAL_SECRET):
             raise AuthenticationFailed()
-        username = str(request.data.get('username') or '').strip().lstrip('@')
+        username = _clean_bot_username(request.data.get('username'))
         if not re.fullmatch(r'[A-Za-z0-9_]{3,64}', username):
             raise ValidationError('Invalid bot username')
-        cache.set('runtime:bot_username', {'token_hash': _bot_token_hash(), 'username': username}, 7 * 24 * 3600)
+        cache.set(
+            'runtime:bot_username',
+            {
+                'token_hash': _bot_token_hash(),
+                'env_username': _clean_bot_username(settings.BOT_USERNAME),
+                'username': username,
+            },
+            7 * 24 * 3600,
+        )
         return Response({'ok': True, 'username': username})

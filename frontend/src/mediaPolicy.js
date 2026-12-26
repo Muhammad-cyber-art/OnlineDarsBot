@@ -29,9 +29,20 @@ export function chooseScreenAudio(screens,audios,preferred='auto'){
  return [...choices].sort((a,b)=>(priority[role(a.participant)]??3)-(priority[role(b.participant)]??3)||
   a.participant.identity.localeCompare(b.participant.identity))[0]?.participant.identity??null;
 }
-export function playbackVolume(ref,selected){
+export function multiSpeakerGain(activeCount=1){
+ if(activeCount>=4)return 0.75;
+ if(activeCount===3)return 0.82;
+ if(activeCount===2)return 0.9;
+ return 1;
+}
+export function playbackVolume(ref,selected,activeSpeakerCount=1){
  if(ref.participant.isLocal)return 0;
- return ref.source===Track.Source.ScreenShareAudio?(ref.participant.identity===selected?1:0):1;
+ if(ref.source===Track.Source.ScreenShareAudio){
+  if(ref.participant.identity!==selected)return 0;
+  return activeSpeakerCount>=2?0.85:1;
+ }
+ // Never silence other speakers; gently normalize gain so 3-4+ voices stay clear without clipping.
+ return multiSpeakerGain(activeSpeakerCount);
 }
 export function recordAudioAllowed(track,isLocal,hasLocalScreenAudio=true){
  // Each recording contains its own screen audio plus room conversation; remote screen audio is included when local screen audio is absent.

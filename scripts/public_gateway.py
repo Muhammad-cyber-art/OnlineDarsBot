@@ -31,7 +31,7 @@ def create_app(dist=None, backend='http://127.0.0.1:8000', bot='http://127.0.0.1
     app['hotspot'] = hotspot
     app['rtc_sockets'] = set()
     async def session_context(app):
-        app['http'] = ClientSession(timeout=ClientTimeout(total=210), auto_decompress=False)
+        app['http'] = ClientSession(timeout=ClientTimeout(total=360), auto_decompress=False)
         app['rtc_http'] = ClientSession(timeout=ClientTimeout(total=None,connect=10),auto_decompress=False)
         try:
             yield

@@ -3,6 +3,7 @@ import useLiveRoster from './useLiveRoster';
 import RoomHeader from './RoomHeader';
 import ActiveSpeakerCard from './ActiveSpeakerCard';
 import ParticipantList from './ParticipantList';
+import TeacherParticipantsDrawer from './TeacherParticipantsDrawer';
 
 const PresenceContext=createContext(null);
 
@@ -17,10 +18,14 @@ export function PresenceHeader(props){
  return <RoomHeader {...props} onlineCount={onlineCount} speaker={speaker}/>;
 }
 export function PresenceSpeaker(props){
- const {speaker}=useContext(PresenceContext);
- return <ActiveSpeakerCard {...props} speaker={speaker}/>;
+ const {speaker,speakers}=useContext(PresenceContext);
+ return <ActiveSpeakerCard {...props} speaker={speaker} speakers={speakers}/>;
 }
 export function PresenceParticipants(props){
  const {byIdentity}=useContext(PresenceContext);
  return <ParticipantList {...props} byIdentity={byIdentity}/>;
+}
+export function PresenceTeacherDrawer(props){
+ const {byIdentity}=useContext(PresenceContext);
+ return <TeacherParticipantsDrawer {...props} byIdentity={byIdentity}/>;
 }

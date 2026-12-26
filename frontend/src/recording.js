@@ -19,6 +19,22 @@ export function mediaError(error){
  if(error?.name==='NotReadableError')return 'Kamera, ekran yoki mikrofonni ochib bo‘lmadi. Qurilma bandligini va tizim ruxsatlarini tekshiring.';
  return error?.message||'Media amalini bajarib bo‘lmadi.';
 }
+function hasActiveRoomVideo(room,screenTrack=null){
+ if(screenTrack&&screenTrack.readyState==='live')return true;
+ const participants=[room?.localParticipant,...(room?.remoteParticipants?.values()||[])].filter(Boolean);
+ for(const participant of participants){
+  const publications=participant.videoTrackPublications?.values()||participant.trackPublications?.values()||[];
+  for(const publication of publications){
+   const track=publication.track;
+   if(!track||publication.isMuted)continue;
+   const media=track.mediaStreamTrack;
+   if(!media||media.kind!=='video'||media.readyState!=='live')continue;
+   const source=publication.source??track.source;
+   if(source===Track.Source.ScreenShare||source===Track.Source.Camera)return true;
+  }
+ }
+ return false;
+}
 /** One lesson session; independently playable files rotate only at the large-file threshold. */
 export class LocalRecorder{
  constructor(room,roomId,notify=()=>{},onError=()=>{},dependencies={}){
@@ -29,6 +45,14 @@ export class LocalRecorder{
   this.maxPartBytes=dependencies.maxPartBytes??RECORDING_PART_BYTES;
   if(!Number.isSafeInteger(this.maxPartBytes)||this.maxPartBytes<=0)throw new Error('Invalid recording part limit');
   this.pendingBytes=0;this.writeChain=Promise.resolve();this.parts=[];this.extraAudio=new Map();
+  this.startedWithVideo=false;this.hadVideo=false;this.paused=false;
+ }
+ noteVideoPresence(){
+  if(hasActiveRoomVideo(this.room,this.screen))this.hadVideo=true;
+ }
+ resolveMediaMode(){
+  if(!this.hadVideo)return 'audio';
+  return this.startedWithVideo?'video':'both';
  }
  hasLocalScreenAudio(){
   const publications=this.room.localParticipant?.audioTrackPublications?.values()||[];
@@ -76,6 +100,8 @@ export class LocalRecorder{
   if(this.started)throw new Error('Yozuv allaqachon boshlangan.');
   if(screenTrack&&screenTrack.readyState!=='live')throw new Error('Ekran ulashish allaqachon to‘xtagan.');
   this.started=true;this.created=Date.now();this.sessionId=crypto.randomUUID();
+  this.startedWithVideo=hasActiveRoomVideo(this.room,screenTrack);
+  this.hadVideo=this.startedWithVideo;
   this.done=new Promise(resolve=>{this.resolveDone=resolve;});
   const canComposite=!screenTrack&&(typeof this.compositorFactory==='function'||typeof this.env.document?.createElement==='function');
   const videoEnabled=Boolean(screenTrack||canComposite);
@@ -92,10 +118,11 @@ export class LocalRecorder{
    const videoTrack=screenTrack||this.compositor?.track||null;
    this.stream=new this.env.MediaStream([...(videoTrack?[videoTrack]:[]),...this.destination.stream.getAudioTracks()]);
    this.screen=screenTrack;
-   this.syncTracks=()=>{this.syncAudio();this.compositor?.sync();};
+   this.syncTracks=()=>{this.noteVideoPresence();this.syncAudio();this.compositor?.sync();};
    this.onRemoteSubscribed=(track,publication)=>{
     const media=track?.mediaStreamTrack;
     if(media?.kind==='audio'&&media.readyState==='live')this.extraAudio.set(media.id,{track,publication});
+    if(media?.kind==='video'&&media.readyState==='live')this.hadVideo=true;
     this.syncTracks();
    };
    this.onRemoteUnsubscribed=track=>{
@@ -126,9 +153,10 @@ export class LocalRecorder{
  }
  async preparePart(){
   const metadata={id:crypto.randomUUID(),roomId:this.roomId,created:Date.now(),mime:this.mime,
+   mediaMode:this.resolveMediaMode(),
    sessionId:this.sessionId,sessionCreated:this.created,part:this.parts.length+1};
   const sink=await this.storeFactory(metadata);
-  const part={...metadata,sink,bytes:0,queue:Promise.resolve(),started:false};
+  const part={...metadata,sink,bytes:0,queue:Promise.resolve(),started:false,pausedAt:null,pausedTotalMs:0};
   part.done=new Promise(resolve=>{part.resolve=resolve;});this.parts.push(part);return part;
  }
  launch(part){
@@ -155,11 +183,11 @@ export class LocalRecorder{
   else if(part===this.current&&part.bytes>=this.maxPartBytes)this.rotate(part);
  }
  rotate(previous){
-  if(this.rotation||this.stopRequested||this.failure||previous!==this.current)return;
+  if(this.rotation||this.stopRequested||this.failure||this.paused||previous!==this.current)return;
   const job=(async()=>{
    try{
     const next=await this.preparePart();
-    if(this.stopRequested||this.failure||this.screen.readyState!=='live'){await this.finishPart(next);return;}
+    if(this.stopRequested||this.failure||(this.screen&&this.screen.readyState!=='live')){await this.finishPart(next);return;}
     // Begin the next encoder before stopping the old one; do not wait for its disk finalization.
     this.launch(next);previous.rotated=true;this.stopPart(previous);
    }catch(error){this.fail(error);}
@@ -170,6 +198,30 @@ export class LocalRecorder{
    if(!this.stopRequested&&this.current?.bytes>=this.maxPartBytes)this.rotate(this.current);
   });
  }
+ pause(){
+  if(!this.started||!this.running||this.stopRequested||this.paused)return false;
+  const part=this.current;
+  if(!part?.recorder||part.recorder.state!=='recording')return false;
+  if(typeof part.recorder.pause!=='function')throw new Error('Bu brauzer yozuvni pauza qilishni qo‘llamaydi.');
+  part.recorder.pause();
+  this.paused=true;
+  part.pausedAt=Date.now();
+  this.inform({final:false,paused:true,sessionId:this.sessionId});
+  return true;
+ }
+ resume(){
+  if(!this.started||!this.running||this.stopRequested||!this.paused)return false;
+  const part=this.current;
+  if(!part?.recorder||part.recorder.state!=='paused')return false;
+  if(typeof part.recorder.resume!=='function')throw new Error('Bu brauzer yozuvni davom ettirishni qo‘llamaydi.');
+  part.recorder.resume();
+  const now=Date.now();
+  if(part.pausedAt!==null){part.pausedTotalMs+=Math.max(0,now-part.pausedAt);part.pausedAt=null;}
+  this.paused=false;
+  this.inform({final:false,paused:false,sessionId:this.sessionId});
+  if(part.bytes>=this.maxPartBytes)this.rotate(part);
+  return true;
+ }
  stopPart(part){
   if(part.recorder&&['recording','paused'].includes(part.recorder.state)){
    try{part.recorder.stop();}catch(error){part.failed=true;this.failure??=error;this.finishPart(part);}
@@ -177,7 +229,7 @@ export class LocalRecorder{
  }
  fail(error){this.failure??=error;this.requestStop();}
  requestStop(){
-  this.stopRequested=true;this.running=false;
+  this.stopRequested=true;this.running=false;this.paused=false;
   for(const part of this.parts)this.stopPart(part);
   this.complete();
  }
@@ -187,8 +239,12 @@ export class LocalRecorder{
   part.finalizing=(async()=>{
    try{
     await part.queue;
+    this.noteVideoPresence();
+    const endAt=part.endedAt??Date.now();
+    const pausedMs=(part.pausedTotalMs||0)+(part.pausedAt!==null?Math.max(0,endAt-part.pausedAt):0);
     await part.sink.finish({failed:Boolean(part.failed||this.failure),
-     durationMs:part.started?Math.max(0,(part.endedAt??Date.now())-part.startAt):0,discardIfEmpty:true});
+     mediaMode:this.resolveMediaMode(),
+     durationMs:part.started?Math.max(0,endAt-part.startAt-pausedMs):0,discardIfEmpty:true});
     if(part.rotated&&!this.failure)await this.inform({final:false,part:part.part,sessionId:this.sessionId});
    }catch(error){part.failed=true;this.fail(error);}
    finally{

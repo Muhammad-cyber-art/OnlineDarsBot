@@ -5,10 +5,11 @@ import {MediaConnection,disconnectMessage} from './mediaConnection';
 import {watchMediaEvents} from './mediaDiagnostics.js';
 
 // Keep dual-PC signaling explicit. Server 1.13.11 echoes the SDP IDs required by this SDK.
+// Opus speech + DTX + RED + mono keep 3-4+ concurrent speakers crisp with minimal server/network load.
 export const ROOM_OPTIONS={
  singlePeerConnection:false,adaptiveStream:true,dynacast:true,
- audioCaptureDefaults:{echoCancellation:true,noiseSuppression:true,autoGainControl:true},
- publishDefaults:{simulcast:false,degradationPreference:'maintain-framerate',audioPreset:AudioPresets.speech,screenShareEncoding:{maxBitrate:1200000,maxFramerate:15}}
+ audioCaptureDefaults:{echoCancellation:true,noiseSuppression:true,autoGainControl:true,channelCount:1},
+ publishDefaults:{simulcast:false,degradationPreference:'maintain-framerate',audioPreset:AudioPresets.speech,dtx:true,red:true,screenShareEncoding:{maxBitrate:1200000,maxFramerate:15}}
 };
 setLogLevel(LogLevel.warn);
 

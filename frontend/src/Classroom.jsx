@@ -5,7 +5,7 @@ import {api} from './api';
 import RecordingLibrary from './FileSharing';
 import ScreenStage from './ScreenStage';
 import CameraPanel from './CameraPanel';
-import {canPublishSource,publishScreen,toggleMicrophone} from './mediaPolicy';
+import {canPublishSource,publishScreen,toggleCamera,toggleMicrophone} from './mediaPolicy';
 import RoomLifecycle from './RoomLifecycle';
 import MediaDiagnostics from './MediaDiagnostics.jsx';
 import {LocalRecorder,recordingSupport,mediaError} from './recording';
@@ -13,7 +13,7 @@ import {isTelegramMiniApp} from './recordingStorage';
 import {MemberPanel,RoomSettings} from './RoomManagement';
 import Icon from './ui/Icon';
 import {ConfirmationModal} from './ui/Feedback';
-import {RoomPresenceProvider,PresenceHeader,PresenceSpeaker,PresenceParticipants} from './room/RoomPresence';
+import {RoomPresenceProvider,PresenceHeader,PresenceSpeaker,PresenceParticipants,PresenceTeacherDrawer} from './room/RoomPresence';
 import BottomNavigation from './room/BottomNavigation';
 import ScreenShareButton from './room/ScreenShareButton';
 import useRoomActivity from './room/useRoomActivity';
@@ -23,8 +23,8 @@ import {createHandTracker,notificationPermission,requestNotificationPermission,s
 
 export default function Classroom({initial,user,busy,run,leave,error,setError,notice,onConnect,navigationRequest,onSectionChange,roomSyncVersion=0,onRegisterBack}){
  const room=useRoomContext(),connectionState=useConnectionState();
- const {localParticipant,isMicrophoneEnabled,isScreenShareEnabled}=useLocalParticipant();
- const [detail,setDetail]=useState(initial),[recording,setRecording]=useState(false),[version,setVersion]=useState(0);
+ const {localParticipant,isMicrophoneEnabled,isScreenShareEnabled,isCameraEnabled}=useLocalParticipant();
+ const [detail,setDetail]=useState(initial),[recording,setRecording]=useState(false),[recordingPaused,setRecordingPaused]=useState(false),[version,setVersion]=useState(0);
  const [mediaCleanupPending,setMediaCleanupPending]=useState(false);
  const [tab,setActiveTab]=useState(()=>navigationRequest?.section||'live'),[confirm,setConfirm]=useState(null);
  const [visited,setVisited]=useState(()=>({live:true,[navigationRequest?.section||'live']:true}));
@@ -35,12 +35,15 @@ export default function Classroom({initial,user,busy,run,leave,error,setError,no
  const recordingProblem=recordingSupport();
  useEffect(()=>{
   if(!recording)return;
-  const started=Date.now();setRecordSeconds(0);
-  const timer=setInterval(()=>setRecordSeconds(Math.floor((Date.now()-started)/1000)),1000);
   const warn=event=>{event.preventDefault();event.returnValue='';};
   window.addEventListener('beforeunload',warn);
-  return ()=>{clearInterval(timer);window.removeEventListener('beforeunload',warn);};
+  return ()=>window.removeEventListener('beforeunload',warn);
  },[recording]);
+ useEffect(()=>{
+  if(!recording||recordingPaused)return;
+  const timer=setInterval(()=>setRecordSeconds(previous=>previous+1),1000);
+  return ()=>clearInterval(timer);
+ },[recording,recordingPaused]);
  const id=initial.id,managed=['teacher','admin'].includes(detail.role),connected=connectionState===ConnectionState.Connected;
  const [interactionPanel,setInteractionPanel]=useState(null);
  const [handAlerts,setHandAlerts]=useState([]);
@@ -86,6 +89,15 @@ export default function Classroom({initial,user,busy,run,leave,error,setError,no
  const mediaAvailable=detail.media?.available===true&&!detail.ended;
  const canMic=detail.can_mic&&canPublishSource(localParticipant,Track.Source.Microphone);
  const canScreen=detail.can_screen&&canPublishSource(localParticipant,Track.Source.ScreenShare);
+ const canCamera=managed&&detail.can_camera&&canPublishSource(localParticipant,Track.Source.Camera);
+ const cameraSupported=Boolean(navigator.mediaDevices?.getUserMedia);
+ const cameraAllowed=!detail.ended&&connected&&(canCamera||isCameraEnabled)&&(cameraSupported||isCameraEnabled);
+ const cameraReason=detail.ended?'Dars yakunlangan':!connected?'Avval jonli darsga ulaning':!managed||(!canCamera&&!isCameraEnabled)?'Kamera ruxsati yo‘q':!cameraSupported?'Bu brauzer kamerani qo‘llamaydi':'';
+ const micAllowed=!detail.ended&&connected&&(canMic||isMicrophoneEnabled);
+ const micReason=detail.ended?'Dars yakunlangan':!connected?'Avval jonli darsga ulaning':!canMic&&!isMicrophoneEnabled?'Mikrofon uchun o‘qituvchi ruxsati kerak':'';
+ async function toggleCam(){
+  try{await toggleCamera(localParticipant);}catch(problem){throw new Error(mediaError(problem));}
+ }
  async function reload(){
   const current=await api('/rooms/'+id);setDetail(current);return current;
  }
@@ -93,7 +105,7 @@ export default function Classroom({initial,user,busy,run,leave,error,setError,no
  useEffect(()=>{
   let timer,disposed=false;
   const refreshAfterEvent=()=>{clearTimeout(timer);timer=setTimeout(()=>{if(!disposed)reload().catch(problem=>setError(problem.message));},200);};
-  const disconnected=()=>{recorder.current?.stop().catch(problem=>setError(problem.message));setRecording(false);refreshAfterEvent();};
+  const disconnected=()=>{recorder.current?.stop().catch(problem=>setError(problem.message));setRecording(false);setRecordingPaused(false);refreshAfterEvent();};
   const events=[RoomEvent.ParticipantConnected,RoomEvent.ParticipantDisconnected,RoomEvent.ParticipantMetadataChanged,RoomEvent.ParticipantPermissionsChanged];
   let lastVisibleRefresh=0;
   const refreshOnReturn=()=>{if(document.visibilityState==='visible'&&Date.now()-lastVisibleRefresh>1000){lastVisibleRefresh=Date.now();refreshAfterEvent();}};
@@ -102,16 +114,27 @@ export default function Classroom({initial,user,busy,run,leave,error,setError,no
   return ()=>{disposed=true;clearTimeout(timer);document.removeEventListener('visibilitychange',refreshOnReturn);window.removeEventListener('focus',refreshOnReturn);events.forEach(event=>room.off(event,refreshAfterEvent));room.off(RoomEvent.Disconnected,disconnected);recorder.current?.stop().catch(()=>{});};
  },[room,id]);
  async function stopRecording(){
-  await recorder.current?.stop();recorder.current=null;setRecording(false);setVersion(value=>value+1);
+  await recorder.current?.stop();recorder.current=null;setRecording(false);setRecordingPaused(false);setVersion(value=>value+1);
+ }
+ async function pauseRecording(){
+  if(recorder.current?.pause()){setRecordingPaused(true);notice('Yozuv pauza qilindi.');}
+ }
+ async function resumeRecording(){
+  if(recorder.current?.resume()){setRecordingPaused(false);notice('Yozuv davom ettirildi.');}
  }
  async function startRecording(){
   if(recordingProblem)throw new Error(recordingProblem);
   if(!connected)throw new Error('Avval jonli darsga ulaning.');
   await stopRecording();
+  setRecordSeconds(0);setRecordingPaused(false);
   const options=isTelegramMiniApp()?{maxPartBytes:44*1024*1024}:{};
-  const capture=new LocalRecorder(room,id,({final=true}={})=>{setVersion(value=>value+1);if(final)setRecording(false);},problem=>{setError(problem.message);setRecording(false);},options);
+  const capture=new LocalRecorder(room,id,({final=true,paused}={})=>{
+   if(typeof paused==='boolean')setRecordingPaused(paused);
+   if(final){setRecording(false);setRecordingPaused(false);}
+   setVersion(value=>value+1);
+  },problem=>{setError(problem.message);setRecording(false);setRecordingPaused(false);},options);
   recorder.current=capture;
-  try{await capture.start();setRecording(true);}catch(problem){recorder.current=null;throw problem;}
+  try{await capture.start();setRecording(true);}catch(problem){recorder.current=null;setRecordingPaused(false);throw problem;}
  }
  async function share(){
   if(isScreenShareEnabled){await localParticipant.setScreenShareEnabled(false);return;}
@@ -176,7 +199,7 @@ export default function Classroom({initial,user,busy,run,leave,error,setError,no
  }
  async function queueAction(action,data={}){
   await interaction.mutate('/queue',{action,...data});await reload();
-  notice(action==='next'?'Navbatdagi qatnashchiga so‘z berildi. U mikrofonini o‘zi yoqadi.':action==='finish'?'Qatnashchining so‘zi yakunlandi.':'Navbat yangilandi.');
+  notice(action==='next'||action==='grant'?'Qatnashchiga so‘z berildi. Boshqalarning mikrofoni saqlanib qoladi.':action==='finish'?'Qatnashchining so‘zi yakunlandi.':'Navbat yangilandi.');
  }
  const screenSupported=Boolean(navigator.mediaDevices?.getDisplayMedia);
  const screenAllowed=!detail.ended&&connected&&(canScreen||isScreenShareEnabled)&&(screenSupported||isScreenShareEnabled);
@@ -195,14 +218,15 @@ export default function Classroom({initial,user,busy,run,leave,error,setError,no
   <div role="tabpanel" id="panel-live" aria-labelledby="tab-live" hidden={tab!=='live'}>
    <div className="live-room-grid"><div className="live-room-main">
     <PresenceSpeaker connected={connected} members={detail.members}/>
-    {!detail.ended&&(connected||connecting)&&<section className="connection-card"><div className={'connection-symbol'+(connected?' connected-symbol':'')}><Icon name={connected?'wifi':'loader'} size={23} className={connecting?'spin':''}/></div><div><strong>{connected?'Siz jonli darsdasiz':'Ulanish tiklanmoqda…'}</strong><p>{connected?'Mikrofoningizni o‘zingiz boshqarasiz.':'Aloqa qayta tiklanmoqda…'}</p></div>{connected&&<button className={'mic-control '+(isMicrophoneEnabled?'mic-on':'secondary')} title={!canMic&&!isMicrophoneEnabled?'Mikrofon uchun o‘qituvchi ruxsati kerak':''} disabled={busy||(!canMic&&!isMicrophoneEnabled)} onClick={()=>run(()=>toggleMicrophone(localParticipant))}><Icon name={isMicrophoneEnabled?'mic':'micOff'} size={19}/>{isMicrophoneEnabled?'O‘chirish':'Mikrofon'}</button>}</section>}
-    <section className="media-section"><div className="section-heading"><h2><Icon name="monitor" size={18}/>Dars ekrani</h2><ScreenShareButton enabled={isScreenShareEnabled} allowed={screenAllowed} busy={busy} reason={screenReason} onShare={()=>run(share)}/></div><ScreenStage><div className="empty-stage"><div className="stage-illustration"><Icon name="monitor" size={43}/><span className="stage-cursor"><Icon name="arrow" size={15}/></span></div><h3>{detail.ended?'Dars yakunlangan':connected?'Ekran ulashilmagan':'Jonli darsga ulaning'}</h3><p>{detail.ended?'Saqlangan yozuvlarni Yozuvlar bo‘limidan topasiz.':connected?'Ekran ulashilganda shu yerda ko‘rinadi.':detail.media?.message||'Ovoz va ekran almashish uchun darsga ulaning.'}</p>{!detail.ended&&!connected&&mediaAvailable&&<button className="connect-cta" disabled={busy||connecting} onClick={()=>run(openMedia)}><Icon name={connecting?'loader':'headphones'} size={22} className={connecting?'spin':''}/>{connecting?'Ulanmoqda…':'Darsga ulanish'}<Icon name="arrow" size={20}/></button>}</div></ScreenStage></section>
-    <CameraPanel allowed={managed&&detail.can_camera&&!detail.ended} busy={busy} run={run} onError={setError}/>
-    {recording&&<div className="recording-status" role="status"><span className="recording-dot"/>Yozilmoqda <strong>{Math.floor(recordSeconds/60)}:{String(recordSeconds%60).padStart(2,'0')}</strong><button className="text-button" disabled={busy} onClick={()=>run(stopRecording)}><Icon name="stop" size={16}/>Saqlash</button></div>}
-    {managed&&!detail.ended&&(connected||recording)&&<div className="recording-controls">{!recording?<button className="secondary" disabled={busy||!connected||Boolean(recordingProblem)} onClick={()=>run(startRecording)}><Icon name="record" size={17}/>Yozuvni boshlash</button>:<button className="secondary" disabled={busy} onClick={()=>run(async()=>{await stopRecording();notice('Yozuv qurilmaga saqlandi. «Yozuvlar» bo‘limidan yuklab olishingiz mumkin.');})}><Icon name="stop" size={17}/>Yozuvni to‘xtatish va saqlash</button>}</div>}
+    {managed&&!detail.ended&&(connected||recording)&&<div className="teacher-status-strip" aria-label="Dars holati"><span className={'status-chip'+(isMicrophoneEnabled?' is-on':'')}><Icon name={isMicrophoneEnabled?'mic':'micOff'} size={14}/>{isMicrophoneEnabled?'Mikrofon yoqiq':'Mikrofon o‘chiq'}</span><span className={'status-chip'+(isCameraEnabled?' is-on':'')}><Icon name={isCameraEnabled?'camera':'cameraOff'} size={14}/>{isCameraEnabled?'Kamera yoqiq':'Kamera o‘chiq'}</span><span className={'status-chip'+(isScreenShareEnabled?' is-on':'')}><Icon name="monitor" size={14}/>{isScreenShareEnabled?'Ekran ulashilmoqda':'Ekran o‘chiq'}</span><span className={'status-chip'+(recording?(recordingPaused?' is-paused':' is-rec'):'')}><Icon name={recording?(recordingPaused?'pause':'record'):'record'} size={14}/>{recording?(recordingPaused?'Pauzada':'Yozilmoqda')+' '+Math.floor(recordSeconds/60)+':'+String(recordSeconds%60).padStart(2,'0'):'Yozuv o‘chiq'}</span></div>}
+    {!detail.ended&&connecting&&<section className="connection-card"><div className="connection-symbol"><Icon name="loader" size={20} className="spin"/></div><div><strong>Ulanish tiklanmoqda…</strong><p>Aloqa qayta tiklanmoqda…</p></div></section>}
+    <section className="media-section"><div className="section-heading"><h2><Icon name="monitor" size={17}/>Dars ekrani</h2></div><ScreenStage><div className="empty-stage"><div className="stage-illustration"><Icon name={detail.ended?'folder':'monitor'} size={28}/></div><h3>{detail.ended?'Dars yakunlangan':connected?'Ekran ulashilmagan':'Jonli darsga ulaning'}</h3><p>{detail.ended?'Saqlangan yozuvlarni Yozuvlar bo‘limidan topasiz.':connected?(managed?'Slayd yoki oynani ko‘rsatish uchun pastdagi ekran tugmasini bosing.':'O‘qituvchi ekran ulashganda shu yerda ko‘rinadi.'):detail.media?.message||'Ovoz va ekran orqali jonli darsda qatnashing.'}</p>{!detail.ended&&!connected&&mediaAvailable&&<><ul className="stage-checklist" aria-label="Dars imkoniyatlari"><li><Icon name="headphones" size={13}/>Jonli ovoz</li><li><Icon name="monitor" size={13}/>Ekran tasviri</li><li><Icon name="chat" size={13}/>Chat va navbat</li></ul><button className="connect-cta" disabled={busy||connecting} onClick={()=>run(openMedia)}><Icon name={connecting?'loader':'headphones'} size={19} className={connecting?'spin':''}/>{connecting?'Ulanmoqda…':'Darsga ulanish'}<Icon name="arrow" size={18}/></button></>}</div></ScreenStage><div className="stage-media-dock" role="toolbar" aria-label="Dars media tugmalari"><button type="button" className={'media-icon-btn'+(isMicrophoneEnabled?' is-active':'')} disabled={busy||!micAllowed} title={micReason||(isMicrophoneEnabled?'Mikrofonni o‘chirish':'Mikrofonni yoqish')} aria-label={micReason||(isMicrophoneEnabled?'Mikrofonni o‘chirish':'Mikrofonni yoqish')} aria-pressed={isMicrophoneEnabled} onClick={()=>run(()=>toggleMicrophone(localParticipant))}><Icon name={isMicrophoneEnabled?'mic':'micOff'} size={24}/></button><button type="button" className={'media-icon-btn'+(isCameraEnabled?' is-active':'')} disabled={busy||!cameraAllowed} title={cameraReason||(isCameraEnabled?'Kamerani o‘chirish':'Kamerani yoqish')} aria-label={cameraReason||(isCameraEnabled?'Kamerani o‘chirish':'Kamerani yoqish')} aria-pressed={isCameraEnabled} onClick={()=>run(toggleCam)}><Icon name={isCameraEnabled?'camera':'cameraOff'} size={24}/></button><ScreenShareButton enabled={isScreenShareEnabled} allowed={screenAllowed} busy={busy} reason={screenReason} onShare={()=>run(share)}/></div></section>
+    <CameraPanel allowed={managed&&detail.can_camera&&!detail.ended} busy={busy} run={run} onError={setError} showControls={false}/>
+    {recording&&<div className={'recording-status'+(recordingPaused?' is-paused':'')} role="status"><span className={'recording-dot'+(recordingPaused?' paused':'')}/>{recordingPaused?'Pauzada':'Yozilmoqda'} <strong>{Math.floor(recordSeconds/60)}:{String(recordSeconds%60).padStart(2,'0')}</strong>{!recordingPaused?<button type="button" className="member-icon-btn is-off" title="Pauza" aria-label="Yozuvni pauza qilish" disabled={busy} onClick={()=>run(pauseRecording)}><Icon name="pause" size={19}/></button>:<button type="button" className="member-icon-btn is-on" title="Davom ettirish" aria-label="Yozuvni davom ettirish" disabled={busy} onClick={()=>run(resumeRecording)}><Icon name="play" size={19}/></button>}<button type="button" className="member-icon-btn is-danger" title="Yozuvni to‘xtatish va saqlash" aria-label="Yozuvni to‘xtatish va saqlash" disabled={busy} onClick={()=>run(stopRecording)}><Icon name="stop" size={19}/></button></div>}
+    {managed&&!detail.ended&&(connected||recording)&&<div className="recording-controls">{!recording?<button type="button" className="media-icon-btn is-record" title="Yozuvni boshlash" aria-label="Yozuvni boshlash" disabled={busy||!connected||Boolean(recordingProblem)} onClick={()=>run(startRecording)}><Icon name="record" size={24}/></button>:<>{!recordingPaused?<button type="button" className="media-icon-btn" title="Yozuvni pauza qilish" aria-label="Yozuvni pauza qilish" disabled={busy} onClick={()=>run(pauseRecording)}><Icon name="pause" size={23}/></button>:<button type="button" className="media-icon-btn is-active" title="Yozuvni davom ettirish" aria-label="Yozuvni davom ettirish" disabled={busy} onClick={()=>run(resumeRecording)}><Icon name="play" size={23}/></button>}<button type="button" className="media-icon-btn is-danger-btn" title="Yozuvni to‘xtatish va saqlash" aria-label="Yozuvni to‘xtatish va saqlash" disabled={busy} onClick={()=>run(async()=>{await stopRecording();notice('Yozuv qurilmaga saqlandi. «Yozuvlar» bo‘limidan yuklab olishingiz mumkin.');})}><Icon name="stop" size={22}/></button></>}</div>}
     {managed&&recordingProblem&&<p className="inline-hint"><Icon name="info" size={16}/>{recordingProblem}</p>}
     <MediaDiagnostics room={room} recording={recording} connected={connected}/>
-   </div><div className="live-room-people"><PresenceParticipants members={detail.members} user={user} connected={connected} managed={managed} queue={interaction.state?.queue||[]} floorId={interaction.state?.floor?.user_id} onManage={()=>setTab('management')}/>{(interaction.state?.floor?.user_id===user.id||interaction.state?.my_position)&&<div className="room-support-note"><Icon name="hand" size={17}/><p>{interaction.state?.floor?.user_id===user.id?'So‘z sizga berildi. Jonli darsga ulanib, mikrofonni o‘zingiz yoqing.':'Navbatdagi o‘rningiz: '+interaction.state.my_position+'. Teacher yoki admin so‘z berishini kuting.'}</p></div>}{interaction.problem&&<div className="activity-error" role="alert"><Icon name="info" size={17}/><p>{interaction.problem}</p><button className="text-button" onClick={interaction.refresh}>Qayta urinish</button></div>}{!screenAllowed&&<div className="screen-permission-note"><Icon name="monitor" size={16}/><span>{screenReason}</span></div>}</div></div>
+   </div><div className="live-room-people"><PresenceParticipants members={detail.members} user={user} connected={connected} managed={managed} queue={interaction.state?.queue||[]} floorId={interaction.state?.floor?.user_id} onManage={()=>setTab('management')}/>{(interaction.state?.has_floor||interaction.state?.floor?.user_id===user.id||interaction.state?.my_position)&&<div className="room-support-note"><Icon name="hand" size={17}/><p>{(interaction.state?.has_floor||interaction.state?.floor?.user_id===user.id)?'So‘z sizga berildi. Jonli darsga ulanib, mikrofonni o‘zingiz yoqing.':'Navbatdagi o‘rningiz: '+interaction.state.my_position+'. Teacher yoki admin so‘z berishini kuting.'}</p></div>}{interaction.problem&&<div className="activity-error" role="alert"><Icon name="info" size={17}/><p>{interaction.problem}</p><button className="text-button" onClick={interaction.refresh}>Qayta urinish</button></div>}{!screenAllowed&&<div className="screen-permission-note"><Icon name="monitor" size={16}/><span>{screenReason}</span></div>}</div></div>
   </div>
   {visited.materials&&<div role="tabpanel" id="panel-materials" aria-labelledby="tab-materials" hidden={tab!=='materials'} className="materials-panel"><div className="panel-heading"><h2>Yozuvlar</h2></div><RecordingLibrary roomId={id} busy={busy} run={run} version={version} notice={notice} onError={setError}/></div>}
   {managed&&visited.management&&<div role="tabpanel" id="panel-management" aria-labelledby="tab-management" hidden={tab!=='management'}>
@@ -215,8 +239,9 @@ export default function Classroom({initial,user,busy,run,leave,error,setError,no
   </div>}
   {detail.ended&&<p className="ended-inline"><Icon name="check" size={17}/>Dars yakunlangan. Materiallar siz uchun ochiq.</p>}
   {connecting&&<div className="reconnecting-banner" role="status"><Icon name="loader" className="spin" size={17}/>Ulanish tiklanmoqda. Ekran ulashishni qayta bosishingiz shart emas.</div>}
-  <BottomNavigation busy={busy} screenEnabled={isScreenShareEnabled} screenAllowed={screenAllowed} screenReason={screenReason} onScreen={()=>run(share)} onLeave={()=>setConfirm('leave')} activity={interaction.state} panel={interactionPanel} onChat={()=>setInteractionPanel('chat')} onQueue={()=>setInteractionPanel('queue')} onHand={()=>run(toggleHand)} handDisabled={!interaction.state||detail.ended||interaction.state.ended||interaction.state.floor?.user_id===user.id}/>
+  <BottomNavigation busy={busy} screenEnabled={isScreenShareEnabled} screenAllowed={screenAllowed} screenReason={screenReason} onScreen={()=>run(share)} onLeave={()=>setConfirm('leave')} activity={interaction.state} panel={interactionPanel} onChat={()=>setInteractionPanel('chat')} onQueue={()=>setInteractionPanel('queue')} onHand={()=>run(toggleHand)} handDisabled={!interaction.state||detail.ended||interaction.state.ended||Boolean(interaction.state.has_floor)||interaction.state.floor?.user_id===user.id}/>
   <InteractionDrawer panel={interactionPanel} onClose={()=>setInteractionPanel(null)} activity={interaction} user={user} busy={busy} run={run} onError={setError} onQueueAction={queueAction} onHand={toggleHand} ended={detail.ended}/>
+  <PresenceTeacherDrawer detail={detail} user={user} connected={connected} busy={busy} run={run} onAction={action} onMuteAll={muteAll}/>
   <HandNotificationStack items={handAlerts} onOpenQueue={key=>{dismissHandAlert(key);setInteractionPanel('queue');}} onDismiss={dismissHandAlert}/>
   <ConfirmationModal open={Boolean(confirm)} title={confirm==='end'?'Darsni yakunlaysizmi?':confirm==='delete'?'Xonani o‘chirasizmi?':'Xonadan chiqasizmi?'} icon={confirm==='delete'?'trash':'exit'} cancelLabel={confirm==='leave'?'Qolish':'Bekor qilish'} busy={busy} error={error} confirmLabel={confirm==='end'?'Darsni tugatish':confirm==='delete'?'Xonani o‘chirish':'Xonadan chiqish'} onCancel={()=>{setError('');setConfirm(null);}} onConfirm={()=>run(async()=>{if(confirm==='end'){await endLesson();setTab('materials');}else if(confirm==='delete'){await deleteLesson();}else{await stopRecording();await room.disconnect();await leave();}setConfirm(null);})}>{confirm==='end'?'Dars barcha qatnashchilar uchun tugaydi. Yozuvlar saqlanadi, yangi takliflar yopiladi.':confirm==='delete'?'Bu xona va unga bog‘liq barcha xabarlar, navbatlar, takliflar hamda a’zoliklar butunlay o‘chiriladi. Bu amalni ortga qaytarib bo‘lmaydi.':'Jonli ulanish to‘xtaydi. Yozilayotgan video saqlanadi va darsga keyinroq qaytishingiz mumkin.'}</ConfirmationModal>
  </main></RoomPresenceProvider>;

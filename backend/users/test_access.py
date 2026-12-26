@@ -117,7 +117,7 @@ class AccountAccessTests(TestCase):
             self.assertTrue(res.data['user']['is_teacher'])
 
     def test_runtime_bot_username_sync_overrides_stale_env_and_resets_when_token_changes(self):
-        from .views import current_bot_username
+        from .views import current_bot_username, _bot_token_hash
         with override_settings(BOT_TOKEN='111:first', BOT_USERNAME='@old_bot'):
             self.assertEqual(current_bot_username(), 'old_bot')
             self.assertEqual(self.client.post('/api/internal/bot-info', {'username': 'Jamshidaudiochatbot'}).status_code, 403)
@@ -127,6 +127,13 @@ class AccountAccessTests(TestCase):
                 HTTP_X_BOT_SECRET='access-test',
             )
             self.assertEqual(res.status_code, 200)
+            self.assertEqual(current_bot_username(), 'Jamshidaudiochatbot')
+        # Changing BOT_USERNAME in env must immediately drop the cached override.
+        with override_settings(BOT_TOKEN='111:first', BOT_USERNAME="'@FreshEnvBot'"):
+            self.assertEqual(current_bot_username(), 'FreshEnvBot')
+        # Legacy cache entries without env_username must never override env BOT_USERNAME.
+        with override_settings(BOT_TOKEN='111:first', BOT_USERNAME='Jamshidaudiochatbot'):
+            cache.set('runtime:bot_username', {'token_hash': _bot_token_hash(), 'username': 'Jamshid_ibn_tarix_bot'}, 3600)
             self.assertEqual(current_bot_username(), 'Jamshidaudiochatbot')
         with override_settings(BOT_TOKEN='222:second', BOT_USERNAME='fallback_new_bot'):
             self.assertEqual(current_bot_username(), 'fallback_new_bot')

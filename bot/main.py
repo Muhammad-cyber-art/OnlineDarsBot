@@ -372,8 +372,8 @@ async def group_status(event: ChatMemberUpdated):
     if status in ('member', 'administrator') and old_status not in ('member', 'administrator'):
         try:
             await event.bot.send_message(event.chat.id, 'Dars xonasini bog‘lash: /bind ROOM_ID. Botga administrator huquqini bering.')
-        except Exception:
-            pass
+        except Exception as error:
+            print(f'Group status sync failed for chat {event.chat.id} ({type(error).__name__}).', flush=True)
 
 async def resolve_tunnel_ip(tunnel_host, attempts=15, delay=1.0):
     last_error = None
@@ -387,13 +387,14 @@ async def resolve_tunnel_ip(tunnel_host, attempts=15, delay=1.0):
             last_error = error
             if attempt + 1 < attempts:
                 await asyncio.sleep(delay)
-        raise last_error
+    raise last_error
 
 
 async def sync_bot_info(bot, attempts=5, delay=1.0):
     try:
         me = await bot.get_me()
-    except Exception:
+    except Exception as error:
+        print(f'Bot username sync failed at get_me ({type(error).__name__}).', flush=True)
         return
     username = (getattr(me, 'username', None) or '').strip().lstrip('@')
     if not username:
@@ -403,8 +404,9 @@ async def sync_bot_info(bot, attempts=5, delay=1.0):
             response = await http.post(API + '/internal/bot-info', json={'username': username}, headers={'X-Bot-Secret': SECRET})
             if not response.is_error:
                 return
-        except httpx.HTTPError:
-            pass
+            print(f'Bot username sync HTTP {response.status_code} (attempt {attempt + 1}/{attempts}).', flush=True)
+        except httpx.HTTPError as error:
+            print(f'Bot username sync failed ({type(error).__name__}, attempt {attempt + 1}/{attempts}).', flush=True)
         if attempt + 1 < attempts:
             await asyncio.sleep(delay)
 

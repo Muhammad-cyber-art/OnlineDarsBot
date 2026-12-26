@@ -40,21 +40,56 @@ def changed(room):
     transaction.on_commit(lambda name=room.livekit_name, version=room.interaction_version: notify(name, version))
 
 
+def sync_legacy_floor(room):
+    """Keep Room.floor_user aligned with one active floor member for compatibility."""
+    first = (
+        RoomMembership.objects.filter(room=room, on_floor=True, kicked=False, user__is_active=True)
+        .order_by('id')
+        .first()
+    )
+    next_user_id = first.user_id if first else None
+    next_granted = bool(first.floor_granted_mic) if first else False
+    if room.floor_user_id != next_user_id or room.floor_granted_mic != next_granted:
+        room.floor_user_id = next_user_id
+        room.floor_granted_mic = next_granted
+        room.save(update_fields=['floor_user', 'floor_granted_mic'])
+
+
 def member_changed(room, member, action):
     # A manual grant owns its lifetime, even if the queue originally granted it.
-    if room.floor_user_id == member.user_id and action in ('grant_mic', 'mute', 'promote', 'demote', 'kick'):
-        room.floor_granted_mic = False
-        if action in ('kick', 'demote', 'mute'):
-            room.floor_user = None
-        room.save(update_fields=['floor_user', 'floor_granted_mic'])
+    if action in ('grant_mic', 'mute', 'promote', 'demote', 'kick'):
+        updates = []
+        if member.floor_granted_mic:
+            member.floor_granted_mic = False
+            updates.append('floor_granted_mic')
+        if action in ('kick', 'demote', 'mute') and member.on_floor:
+            member.on_floor = False
+            updates.append('on_floor')
+        if updates:
+            member.save(update_fields=updates)
+        if room.floor_user_id == member.user_id:
+            if action in ('kick', 'demote', 'mute'):
+                room.floor_user = None
+            room.floor_granted_mic = False
+            room.save(update_fields=['floor_user', 'floor_granted_mic'])
+            if action in ('kick', 'demote', 'mute'):
+                sync_legacy_floor(room)
     if action in ('kick', 'promote', 'demote'):
         SpeakingRequest.objects.filter(room=room, user_id=member.user_id).delete()
     changed(room)
 
 
 def end(room):
+    temp_ids = set(
+        RoomMembership.objects.filter(room=room, on_floor=True, floor_granted_mic=True, role='student')
+        .values_list('user_id', flat=True)
+    )
     if room.floor_user_id and room.floor_granted_mic:
-        RoomMembership.objects.filter(room=room, user_id=room.floor_user_id, role='student').update(can_mic=False)
+        temp_ids.add(room.floor_user_id)
+    if temp_ids:
+        RoomMembership.objects.filter(room=room, user_id__in=temp_ids, role='student').update(can_mic=False)
+    RoomMembership.objects.filter(room=room).filter(on_floor=True).update(on_floor=False, floor_granted_mic=False)
+    RoomMembership.objects.filter(room=room, floor_granted_mic=True).update(floor_granted_mic=False)
     SpeakingRequest.objects.filter(room=room).delete()
     room.floor_user = None
     room.floor_granted_mic = False
